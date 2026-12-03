@@ -9,8 +9,8 @@
 #
 # Cases 12.* and 13.* (permessage-deflate) are excluded: no extension
 # is negotiated. The full report is left in $AUTOBAHN_OUT (default
-# target/autobahn). Exits non-zero if any case's behaviour or close
-# behaviour is FAILED or UNIMPLEMENTED.
+# target/autobahn). Exits non-zero unless every case's behaviour and close
+# behaviour is OK or INFORMATIONAL.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -93,14 +93,14 @@ for agent, cases in idx.items():
         return tuple(int(x) for x in c.split("."))
     for cid in sorted(cases, key=key):
         c = cases[cid]
-        if c["behavior"] in ("FAILED", "UNIMPLEMENTED") or c["behaviorClose"] in ("FAILED", "UNIMPLEMENTED"):
+        # Only OK and INFORMATIONAL are a pass. FAILED, UNIMPLEMENTED,
+        # UNCLEAN, and NON-STRICT all fail the run.
+        allowed = ("OK", "INFORMATIONAL")
+        if c["behavior"] not in allowed or c["behaviorClose"] not in allowed:
             bad += 1
             print(f"  {cid}: behavior={c['behavior']} close={c['behaviorClose']}")
-    nonstrict = [cid for cid in sorted(cases, key=key) if cases[cid]["behavior"] == "NON-STRICT"]
-    if nonstrict:
-        print("  non-strict:    " + " ".join(nonstrict))
     passed = sum(1 for c in cases.values()
-                 if c["behavior"] in ("OK", "NON-STRICT", "INFORMATIONAL")
+                 if c["behavior"] in ("OK", "INFORMATIONAL")
                  and c["behaviorClose"] in ("OK", "INFORMATIONAL"))
     print(f"  passed {passed}/{total}, failed {total - passed}")
 sys.exit(1 if bad else 0)

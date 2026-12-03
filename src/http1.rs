@@ -261,12 +261,7 @@ where
                 self.io.flush().await?;
                 Ok(Drive::Upgrade(Box::new((request, tail))))
             }
-            Err(resp) => {
-                let bytes = render_response(&resp, true, false);
-                let _ = self.io.write_all(&bytes).await;
-                let _ = self.io.shutdown().await;
-                Ok(Drive::Close)
-            }
+            Err(resp) => self.write_error(render_response(&resp, true, false)).await,
         }
     }
 
@@ -277,9 +272,9 @@ where
             }
             if out.phase == 2 || out.phase == 5 {
                 if out.status_now == 1 && out.code > 0 {
-                    let bytes = protocol_status(out.code);
-                    let _ = self.io.write_all(&bytes).await;
+                    return self.write_error(protocol_status(out.code)).await;
                 }
+                self.graceful_close().await;
                 return Ok(Drive::Close);
             }
             if out.read_more == 1 {
@@ -353,25 +348,21 @@ where
         // Read the rest of a framed body before calling the handler.
         match self.fill_body(req).await? {
             Fill::Done => {}
-            Fill::Eof => return Ok(Drive::Close),
-            Fill::TooLarge => {
-                let _ = self.io.write_all(&protocol_status(413)).await;
+            Fill::Eof => {
+                self.graceful_close().await;
                 return Ok(Drive::Close);
             }
+            Fill::TooLarge => return self.write_error(protocol_status(413)).await,
+            Fill::Malformed => return self.write_error(protocol_status(400)).await,
         }
         let (body, tail) = match body_of(req, &self.buf, self.cfg) {
-            Err(_) => {
-                let bytes = protocol_status(400);
-                let _ = self.io.write_all(&bytes).await;
-                return Ok(Drive::Close);
-            }
+            Err(_) => return self.write_error(protocol_status(400)).await,
             Ok(v) => v,
         };
         if body.len() as u64 > self.cfg.max_body {
             // A chunked body has no declared length for the book to
             // check up front; bound the decoded size here.
-            let _ = self.io.write_all(&protocol_status(413)).await;
-            return Ok(Drive::Close);
+            return self.write_error(protocol_status(413)).await;
         }
         let headers = parse_headers(&self.buf[..hend]);
         let head = method.eq_ignore_ascii_case("HEAD");
@@ -410,6 +401,8 @@ where
                 );
                 self.buf = tail;
                 if next.phase == 2 || next.phase == 5 {
+                    let _ = self.io.flush().await;
+                    self.graceful_close().await;
                     return Ok(Drive::Close);
                 }
                 if !self.buf.is_empty() {
@@ -449,6 +442,7 @@ enum Fill {
     Done,
     Eof,
     TooLarge,
+    Malformed,
 }
 
 impl<S, H, W> Session<S, H, W>
@@ -457,6 +451,30 @@ where
     H: Handler,
     W: WsHandler,
 {
+    /// Write a protocol error response, then shut the write side and
+    /// drain leftover input so the TCP close is a FIN, not a RST that
+    /// can wipe the status line the peer has not yet read.
+    async fn write_error(&mut self, bytes: Vec<u8>) -> io::Result<Drive> {
+        let _ = self.io.write_all(&bytes).await;
+        let _ = self.io.flush().await;
+        self.graceful_close().await;
+        Ok(Drive::Close)
+    }
+
+    async fn graceful_close(&mut self) {
+        let _ = self.io.shutdown().await;
+        let mut junk = [0u8; 512];
+        let _ = tokio::time::timeout(Duration::from_millis(200), async {
+            loop {
+                match Pin::new(&mut self.io).read(&mut junk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        })
+        .await;
+    }
+
     /// Read until the request body framed by `req` is fully buffered.
     /// `Content-Length` is already bounded by `max_body` (the book
     /// answers 413 above it); a chunked body is bounded by its encoded
@@ -467,18 +485,19 @@ where
             .saturating_add(self.cfg.max_body as usize)
             .saturating_add((self.cfg.max_body as usize) / 2)
             .saturating_add(64 * 1024);
-        let mut checked = hend;
+        // Incremental book scanner: feed only newly read bytes so a
+        // 1 MiB body stays linear, while malformed framing after the
+        // handoff is still a 400 as soon as it arrives.
+        let mut ck = book::chunk_start();
+        if req.te == 1 && self.buf.len() > hend {
+            ck = book::chunk_feed(ck, &self.buf[hend..]);
+        }
         loop {
             let done = if req.te == 1 {
-                // Scan only when the bytes since the last scan could hold
-                // the end of the chunked body (a blank line).
-                let from = checked.saturating_sub(4).max(hend);
-                let window = &self.buf[from.min(self.buf.len())..];
-                let maybe = checked == hend
-                    || window.windows(3).any(|w| w == b"\n\r\n")
-                    || window.windows(2).any(|w| w == b"\n\n");
-                checked = self.buf.len();
-                maybe && book::chunk_done(req, &self.buf)
+                if book::chunk_is_bad(&ck) {
+                    return Ok(Fill::Malformed);
+                }
+                book::chunk_is_done(&ck)
             } else if req.saw_cl == 1 {
                 self.buf.len() >= hend.saturating_add(req.cl as usize)
             } else {
@@ -502,7 +521,12 @@ where
                 tokio::time::timeout(idle, Pin::new(&mut self.io).read(&mut self.buf[start..]))
                     .await;
             match read {
-                Ok(Ok(n)) if n > 0 => self.buf.truncate(start + n),
+                Ok(Ok(n)) if n > 0 => {
+                    self.buf.truncate(start + n);
+                    if req.te == 1 {
+                        ck = book::chunk_feed(ck, &self.buf[start..]);
+                    }
+                }
                 Ok(Err(e)) => {
                     self.buf.truncate(start);
                     return Err(e);

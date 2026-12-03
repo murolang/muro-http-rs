@@ -176,6 +176,30 @@ pub fn chunk_done(req: StepOut, buf: &[u8]) -> bool {
     )
 }
 
+/// The book's chunk scanner has rejected the framing (phase 9).
+pub fn chunk_bad(req: StepOut, buf: &[u8]) -> bool {
+    matches!(
+        step::ckBad(step::chunkScanAt(req.hend, slice(buf))),
+        step::Bool::true_k
+    )
+}
+
+pub fn chunk_start() -> step::Ck {
+    step::ckStart()
+}
+
+pub fn chunk_feed(st: step::Ck, bytes: &[u8]) -> step::Ck {
+    bytes.iter().fold(st, |s, &b| step::ckByte(s, b))
+}
+
+pub fn chunk_is_done(st: &step::Ck) -> bool {
+    matches!(st, step::Ck::ck(8, ..))
+}
+
+pub fn chunk_is_bad(st: &step::Ck) -> bool {
+    matches!(st, step::Ck::ck(9, ..))
+}
+
 pub struct Views {
     pub method: Vec<u8>,
     pub target: Vec<u8>,

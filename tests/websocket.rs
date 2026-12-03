@@ -789,3 +789,61 @@ async fn invalid_peer_close_during_local_close_is_rejected() {
     assert_eq!(r, Ok(()));
     assert!(eof);
 }
+
+#[tokio::test]
+async fn close_rejects_disallowed_status_codes() {
+    for code in [0u16, 999, 1004, 1005, 1006, 1015, 1016, 2999, 5000, 65535] {
+        let (a, _b) = tokio::io::duplex(1024);
+        let mut ws = WebSocket::from_raw(a, Role::Server, WsConfig::default(), Vec::new());
+        let err = ws
+            .close(code, "no")
+            .await
+            .expect_err("disallowed close code must not be sent");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "{code}");
+        assert!(!ws.is_closed(), "must not start the handshake for {code}");
+    }
+    // A legal code is sent.
+    let (a, mut b) = tokio::io::duplex(1024);
+    let mut ws = WebSocket::from_raw(a, Role::Server, WsConfig::default(), Vec::new());
+    // Peer answers with a valid Close so close() can finish promptly.
+    tokio::spawn(async move {
+        let mut buf = vec![0u8; 64];
+        let _ = b.read(&mut buf).await;
+        let mut reply = Vec::new();
+        frame::encode(
+            &mut reply,
+            true,
+            OpCode::Close,
+            &1000u16.to_be_bytes(),
+            Some(MASK),
+        );
+        let _ = b.write_all(&reply).await;
+    });
+    ws.close(1000, "ok").await.expect("1000 is allowed");
+}
+
+#[derive(Clone)]
+struct CloseThenWait(tokio::sync::mpsc::UnboundedSender<Result<(), std::io::ErrorKind>>);
+
+impl WsHandler for CloseThenWait {
+    async fn serve(&self, _req: Request, mut ws: WebSocket<Upgraded>) {
+        let r = ws.close(1000, "bye").await.map_err(|e| e.kind());
+        let _ = self.0.send(r);
+    }
+}
+
+#[tokio::test]
+async fn protocol_violation_during_local_close_is_propagated() {
+    // After the server sends Close, an unmasked (or reserved-bit) frame
+    // is a protocol error and must surface from close(), not be swallowed.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let addr = spawn_ws(CloseThenWait(tx)).await;
+    let (mut s, _, rest) = connect(addr, "").await;
+    read_until_close(&mut s, rest).await;
+    let mut bad = Vec::new();
+    frame::encode(&mut bad, true, OpCode::Text, b"late", None); // unmasked
+    s.write_all(&bad).await.unwrap();
+    let (_, eof) = server_frames(&mut s, Vec::new()).await;
+    assert!(eof);
+    assert_eq!(rx.recv().await, Some(Err(std::io::ErrorKind::InvalidData)));
+}

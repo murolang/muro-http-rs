@@ -345,10 +345,7 @@ async fn sniffer_does_not_read_past_its_limit() {
         let mut out = Vec::new();
         let _ = tokio::time::timeout(Duration::from_secs(3), s.read_to_end(&mut out)).await;
         let text = String::from_utf8_lossy(&out);
-        assert!(
-            text.starts_with("HTTP/1.1 414 ") || text.is_empty(),
-            "{n}: {text:?}"
-        );
+        assert!(text.starts_with("HTTP/1.1 414 "), "{n}: {text:?}");
         assert!(log.lock().unwrap().is_empty());
     }
 }
@@ -410,6 +407,39 @@ async fn chunked_body_over_max_body_is_413() {
     req.extend_from_slice(b"\r\n0\r\n\r\n");
     let out = exchange(addr, &req).await;
     assert_eq!(parse_responses(&out, &[])[0].status, 200);
+}
+
+#[tokio::test]
+async fn malformed_chunked_after_large_handoff_is_400() {
+    // The book hands the request over once the head (and any already
+    // buffered prefix) is complete. A body that starts with more than
+    // one 16 KiB read of valid chunks, then a bad size, must still be
+    // 400, not a silent close or a 413 from the fill limit.
+    let seen = Arc::new(Mutex::new(0usize));
+    let s2 = Arc::clone(&seen);
+    let (addr, _h) = spawn_server(
+        move |_req: Request| {
+            *s2.lock().unwrap() += 1;
+            Response::text(200, "ran\n")
+        },
+        true,
+    )
+    .await;
+    let mut req = b"POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+    // Two 16 KiB chunks: well past the host's 16 KiB read buffer, still
+    // under the default 8 MiB max_body.
+    for _ in 0..2 {
+        req.extend_from_slice(b"4000\r\n");
+        req.extend_from_slice(&vec![b'a'; 0x4000]);
+        req.extend_from_slice(b"\r\n");
+    }
+    req.extend_from_slice(b"zz\r\nhello\r\n0\r\n\r\n");
+    let out = exchange(addr, &req).await;
+    let r = parse_responses(&out, &[]);
+    assert_eq!(r.len(), 1, "{r:?}");
+    assert_eq!(r[0].status, 400, "{r:?}");
+    assert!(r[0].closes());
+    assert_eq!(*seen.lock().unwrap(), 0, "handler must not run");
 }
 
 #[tokio::test]

@@ -555,6 +555,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
         if self.state != State::Open {
             return Ok(());
         }
+        if !frame::valid_close_code(code) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid close code",
+            ));
+        }
         let mut body = code.to_be_bytes().to_vec();
         let mut r = reason.as_bytes();
         if r.len() > 123 {
@@ -583,12 +589,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
                     }
                     Ok(Some((_, OpCode::Ping, p))) => {
                         // Still owed a Pong: no Close has been received.
-                        if self.write_frame(true, OpCode::Pong, &p).await.is_err() {
-                            break;
-                        }
+                        self.write_frame(true, OpCode::Pong, &p).await?;
                     }
                     Ok(Some(_)) => {}
-                    Ok(None) | Err(_) => break,
+                    Ok(None) => break,
+                    Err(e) => return Err(e),
                 }
             }
             Ok(())
