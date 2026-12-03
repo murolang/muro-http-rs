@@ -68,6 +68,10 @@ pub struct WsConfig {
     pub max_message: usize,
     /// How long to wait for the peer's Close after sending ours.
     pub close_timeout: Duration,
+    /// Close the connection (status 1001) when no bytes arrive for this
+    /// long. HTTP `idle_ms` stops applying after an upgrade; any received
+    /// frame, Ping and Pong included, resets the timer. `None` disables.
+    pub idle_timeout: Option<Duration>,
 }
 
 impl Default for WsConfig {
@@ -76,6 +80,7 @@ impl Default for WsConfig {
             max_frame: 64 << 20,
             max_message: 64 << 20,
             close_timeout: Duration::from_secs(2),
+            idle_timeout: Some(Duration::from_secs(60)),
         }
     }
 }
@@ -137,6 +142,8 @@ pub struct WebSocket<S> {
     role: Role,
     cfg: WsConfig,
     rbuf: Vec<u8>,
+    /// Heap read buffer (kept off the future's stack).
+    scratch: Vec<u8>,
     rpos: usize,
     wbuf: Vec<u8>,
     state: State,
@@ -158,6 +165,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
             role,
             cfg,
             rbuf: seed,
+            scratch: Vec::new(),
             rpos: 0,
             wbuf: Vec::new(),
             state: State::Open,
@@ -213,7 +221,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
     ) -> io::Result<Option<Message>> {
         match op {
             OpCode::Ping => {
-                if self.state == State::Open {
+                // Answer until a Close has been received (RFC 6455 5.5.2),
+                // including after our own Close was sent.
+                if self.state != State::Closed && self.peer_close.is_none() {
                     self.write_frame(true, OpCode::Pong, &payload).await?;
                 }
                 Ok(None)
@@ -309,35 +319,37 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
         }))
     }
 
-    async fn on_close(&mut self, payload: &[u8]) -> io::Result<()> {
-        let frame = match payload.len() {
-            0 => CloseFrame {
+    /// Validate a received Close payload (RFC 6455 5.5.1, 7.4).
+    fn parse_close(payload: &[u8]) -> Result<CloseFrame, Violation> {
+        match payload.len() {
+            0 => Ok(CloseFrame {
                 code: None,
                 reason: String::new(),
-            },
-            1 => {
-                return Err(self
-                    .fail(Violation::protocol("one-byte close payload"))
-                    .await);
-            }
+            }),
+            1 => Err(Violation::protocol("one-byte close payload")),
             _ => {
                 let code = u16::from_be_bytes([payload[0], payload[1]]);
                 if !frame::valid_close_code(code) {
-                    return Err(self.fail(Violation::protocol("invalid close code")).await);
+                    return Err(Violation::protocol("invalid close code"));
                 }
                 let Ok(reason) = std::str::from_utf8(&payload[2..]) else {
-                    return Err(self
-                        .fail(Violation {
-                            code: close_code::INVALID_PAYLOAD,
-                            what: "close reason is not UTF-8",
-                        })
-                        .await);
+                    return Err(Violation {
+                        code: close_code::INVALID_PAYLOAD,
+                        what: "close reason is not UTF-8",
+                    });
                 };
-                CloseFrame {
+                Ok(CloseFrame {
                     code: Some(code),
                     reason: reason.to_owned(),
-                }
+                })
             }
+        }
+    }
+
+    async fn on_close(&mut self, payload: &[u8]) -> io::Result<()> {
+        let frame = match Self::parse_close(payload) {
+            Ok(f) => f,
+            Err(v) => return Err(self.fail(v).await),
         };
         let echo = frame.code;
         self.peer_close = Some(frame);
@@ -417,12 +429,33 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
                 self.rbuf.drain(..self.rpos);
                 self.rpos = 0;
             }
-            let mut tmp = [0u8; 64 * 1024];
-            let n = self.io.read(&mut tmp).await?;
+            if self.scratch.is_empty() {
+                self.scratch = vec![0u8; 64 * 1024];
+            }
+            let read = match self.cfg.idle_timeout {
+                Some(idle) => {
+                    match tokio::time::timeout(idle, self.io.read(&mut self.scratch)).await {
+                        Ok(r) => r,
+                        Err(_) => {
+                            if self.state == State::Open {
+                                let mut body = close_code::GOING_AWAY.to_be_bytes().to_vec();
+                                body.extend_from_slice(b"idle timeout");
+                                let _ = self.write_frame(true, OpCode::Close, &body).await;
+                            }
+                            self.state = State::Closed;
+                            self.partial = None;
+                            self.shutdown().await;
+                            return Err(io::Error::new(io::ErrorKind::TimedOut, "websocket idle"));
+                        }
+                    }
+                }
+                None => self.io.read(&mut self.scratch).await,
+            };
+            let n = read?;
             if n == 0 {
                 return Ok(None);
             }
-            self.rbuf.extend_from_slice(&tmp[..n]);
+            self.rbuf.extend_from_slice(&self.scratch[..n]);
         }
     }
 
@@ -535,34 +568,38 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
         self.write_frame(true, OpCode::Close, &body).await?;
         self.state = State::CloseSent;
         let wait = self.cfg.close_timeout;
-        let _ = tokio::time::timeout(wait, async {
+        let waited = tokio::time::timeout(wait, async {
             while self.state == State::CloseSent {
                 match self.next_frame().await {
                     Ok(Some((_, OpCode::Close, p))) => {
-                        if p.len() >= 2 {
-                            let c = u16::from_be_bytes([p[0], p[1]]);
-                            let reason = String::from_utf8_lossy(&p[2..]).into_owned();
-                            self.peer_close = Some(CloseFrame {
-                                code: Some(c),
-                                reason,
-                            });
-                        } else {
-                            self.peer_close = Some(CloseFrame {
-                                code: None,
-                                reason: String::new(),
-                            });
+                        // Same rules as `recv`.
+                        return match Self::parse_close(&p) {
+                            Ok(f) => {
+                                self.peer_close = Some(f);
+                                Ok(())
+                            }
+                            Err(v) => Err(self.fail(v).await),
+                        };
+                    }
+                    Ok(Some((_, OpCode::Ping, p))) => {
+                        // Still owed a Pong: no Close has been received.
+                        if self.write_frame(true, OpCode::Pong, &p).await.is_err() {
+                            break;
                         }
-                        break;
                     }
                     Ok(Some(_)) => {}
                     Ok(None) | Err(_) => break,
                 }
             }
+            Ok(())
         })
         .await;
         self.state = State::Closed;
         self.shutdown().await;
-        Ok(())
+        match waited {
+            Ok(r) => r,
+            Err(_) => Ok(()),
+        }
     }
 }
 

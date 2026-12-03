@@ -624,3 +624,168 @@ async fn many_concurrent_connections() {
         t.await.unwrap();
     }
 }
+
+// ---------------------------------------------------------------- idle timeout
+
+#[derive(Clone)]
+struct Idle(tokio::sync::mpsc::UnboundedSender<std::io::ErrorKind>);
+
+impl WsHandler for Idle {
+    fn config(&self) -> WsConfig {
+        WsConfig {
+            idle_timeout: Some(Duration::from_millis(300)),
+            ..WsConfig::default()
+        }
+    }
+
+    async fn serve(&self, _req: Request, mut ws: WebSocket<Upgraded>) {
+        if let Err(e) = ws.recv().await {
+            let _ = self.0.send(e.kind());
+        }
+    }
+}
+
+#[tokio::test]
+async fn idle_upgraded_connection_times_out_cleanly() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let addr = spawn_ws(Idle(tx)).await;
+    let (mut s, _, rest) = connect(addr, "").await;
+    let started = std::time::Instant::now();
+    // Send nothing: the server closes with 1001 and drops the connection.
+    let (frames, eof) = server_frames(&mut s, rest).await;
+    assert!(started.elapsed() < Duration::from_secs(2));
+    let close = frames.iter().find(|f| f.1 == OpCode::Close).expect("close");
+    assert_eq!(&close.2[..2], &1001u16.to_be_bytes());
+    assert!(eof);
+    assert_eq!(rx.recv().await, Some(std::io::ErrorKind::TimedOut));
+}
+
+#[tokio::test]
+async fn traffic_resets_the_idle_timer() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let addr = spawn_ws(Idle(tx)).await;
+    let (mut s, _, _) = connect(addr, "").await;
+    // Pings every 150 ms keep a 300 ms idle timeout from firing.
+    for _ in 0..6 {
+        s.write_all(&masked(true, OpCode::Ping, b"k"))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    assert!(rx.try_recv().is_err(), "timed out despite traffic");
+    let (frames, eof) = server_frames(&mut s, Vec::new()).await;
+    assert!(frames.iter().any(|f| f.1 == OpCode::Close));
+    assert!(eof);
+}
+
+// ---------------------------------------------------------------- server-initiated close
+
+#[derive(Clone)]
+struct Closer(tokio::sync::mpsc::UnboundedSender<Result<(), std::io::ErrorKind>>);
+
+impl WsHandler for Closer {
+    async fn serve(&self, _req: Request, mut ws: WebSocket<Upgraded>) {
+        let r = ws.close(1000, "bye").await.map_err(|e| e.kind());
+        let _ = self.0.send(r);
+    }
+}
+
+/// Read frames until the server's Close arrives.
+async fn read_until_close(s: &mut TcpStream, mut buf: Vec<u8>) -> Vec<(bool, OpCode, Vec<u8>)> {
+    let mut tmp = [0u8; 4096];
+    loop {
+        let mut out = Vec::new();
+        let mut at = 0;
+        while let Ok(Some(h)) = frame::parse_header(&buf[at..], Role::Client, 1 << 20) {
+            let start = at + h.header_len;
+            let end = start + h.payload_len as usize;
+            if end > buf.len() {
+                break;
+            }
+            out.push((h.fin, h.opcode, buf[start..end].to_vec()));
+            at = end;
+        }
+        if out.iter().any(|f| f.1 == OpCode::Close) {
+            return out;
+        }
+        let n = tokio::time::timeout(Duration::from_secs(2), s.read(&mut tmp))
+            .await
+            .expect("timeout waiting for Close")
+            .expect("read");
+        assert!(n > 0, "EOF before Close");
+        buf.extend_from_slice(&tmp[..n]);
+    }
+}
+
+#[tokio::test]
+async fn ping_after_local_close_is_still_answered() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let addr = spawn_ws(Closer(tx)).await;
+    let (mut s, _, rest) = connect(addr, "").await;
+    let first = read_until_close(&mut s, rest).await;
+    assert_eq!(first.last().unwrap().1, OpCode::Close);
+    // The peer has not answered the Close yet: Ping first, then Close.
+    s.write_all(&masked(true, OpCode::Ping, b"still there"))
+        .await
+        .unwrap();
+    s.write_all(&masked(true, OpCode::Close, &1000u16.to_be_bytes()))
+        .await
+        .unwrap();
+    let (frames, eof) = server_frames(&mut s, Vec::new()).await;
+    assert_eq!(frames, vec![(true, OpCode::Pong, b"still there".to_vec())]);
+    assert!(eof);
+    assert_eq!(rx.recv().await, Some(Ok(())));
+}
+
+#[tokio::test]
+async fn ping_after_peer_close_is_not_answered() {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let addr = spawn_ws(Closer(tx)).await;
+    let (mut s, _, rest) = connect(addr, "").await;
+    read_until_close(&mut s, rest).await;
+    // Close then Ping in one write: the Ping follows a received Close.
+    let mut out = masked(true, OpCode::Close, &1000u16.to_be_bytes());
+    out.extend(masked(true, OpCode::Ping, b"late"));
+    s.write_all(&out).await.unwrap();
+    let (frames, eof) = server_frames(&mut s, Vec::new()).await;
+    assert!(frames.is_empty(), "{frames:?}");
+    assert!(eof);
+    assert_eq!(rx.recv().await, Some(Ok(())));
+}
+
+/// Server-initiated close; the client answers with `payload`. Returns
+/// what `close()` returned and whether the server dropped the TCP stream.
+async fn close_answered_with(payload: Vec<u8>) -> (Result<(), std::io::ErrorKind>, bool) {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let addr = spawn_ws(Closer(tx)).await;
+    let (mut s, _, rest) = connect(addr, "").await;
+    read_until_close(&mut s, rest).await;
+    s.write_all(&masked(true, OpCode::Close, &payload))
+        .await
+        .unwrap();
+    let (_, eof) = server_frames(&mut s, Vec::new()).await;
+    (rx.recv().await.expect("close result"), eof)
+}
+
+#[tokio::test]
+async fn invalid_peer_close_during_local_close_is_rejected() {
+    let mut bad_reason = 1000u16.to_be_bytes().to_vec();
+    bad_reason.extend_from_slice(&[0xce, 0xff]);
+    let mut cases: Vec<Vec<u8>> = vec![vec![0x03], bad_reason];
+    for code in [0u16, 999, 1004, 1005, 1006, 1015, 1016, 2999, 5000] {
+        cases.push(code.to_be_bytes().to_vec());
+    }
+    for payload in cases {
+        let (r, eof) = tokio::spawn(close_answered_with(payload.clone()))
+            .await
+            .unwrap();
+        assert!(eof, "{payload:?}");
+        assert_eq!(r, Err(std::io::ErrorKind::InvalidData), "{payload:?}");
+    }
+    // A valid code with a UTF-8 reason is accepted.
+    let mut ok = 1001u16.to_be_bytes().to_vec();
+    ok.extend_from_slice("fine ✓".as_bytes());
+    let (r, eof) = tokio::spawn(close_answered_with(ok)).await.unwrap();
+    assert_eq!(r, Ok(()));
+    assert!(eof);
+}

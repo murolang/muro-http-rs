@@ -243,7 +243,6 @@ async fn transfer_coding_rules() {
 async fn malformed_request_lines_are_rejected() {
     for line in [
         "GET / HTTP/1.2",
-        "GET / HTTP/2.0",
         "GET / HTTP/1.1 extra",
         "GET  / HTTP/1.1",
         "GET HTTP/1.1",
@@ -335,6 +334,26 @@ async fn long_request_lines_on_an_http2_port() {
 }
 
 #[tokio::test]
+async fn sniffer_does_not_read_past_its_limit() {
+    // Exactly at, just over, and well over the 64 KiB sniff limit with
+    // no line end: the HTTP/1.1 book answers 414 every time.
+    for n in [64 * 1024 - 20, 64 * 1024 + 1, 70_000, 200_000] {
+        let (addr, log) = server().await;
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        let req = format!("GET /{} HTTP/1.1\r\nHost: t\r\n\r\n", "a".repeat(n));
+        let _ = s.write_all(req.as_bytes()).await;
+        let mut out = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_secs(3), s.read_to_end(&mut out)).await;
+        let text = String::from_utf8_lossy(&out);
+        assert!(
+            text.starts_with("HTTP/1.1 414 ") || text.is_empty(),
+            "{n}: {text:?}"
+        );
+        assert!(log.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn overlong_uri_is_414_on_an_http2_port() {
     let (addr, log) = server().await;
     let req = format!("GET /{} HTTP/1.1\r\nHost: t\r\n\r\n", "a".repeat(100_000));
@@ -348,6 +367,50 @@ async fn overlong_uri_is_414_on_an_http2_port() {
 }
 
 // ------------------------------------------------- chunked coding
+
+#[tokio::test]
+async fn chunked_body_over_max_body_is_413() {
+    let seen = Arc::new(Mutex::new(0usize));
+    let s2 = Arc::clone(&seen);
+    let cfg = muro_http::Config {
+        port: 0,
+        max_body: 1024,
+        idle_ms: 2_000,
+        ..muro_http::Config::default()
+    };
+    let (addr, _h) = common::spawn_server_cfg(
+        move |_req: Request| {
+            *s2.lock().unwrap() += 1;
+            Response::text(200, "ran\n")
+        },
+        cfg,
+    )
+    .await;
+    // 8 chunks of 512 bytes = 4096 decoded bytes, over the 1024 limit.
+    let mut req = b"POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n".to_vec();
+    for _ in 0..8 {
+        req.extend_from_slice(b"200\r\n");
+        req.extend_from_slice(&[b'a'; 512]);
+        req.extend_from_slice(b"\r\n");
+    }
+    req.extend_from_slice(b"0\r\n\r\n");
+    let out = exchange(addr, &req).await;
+    let r = parse_responses(&out, &[]);
+    assert_eq!(r.len(), 1, "{r:?}");
+    assert_eq!(r[0].status, 413);
+    assert!(r[0].closes());
+    assert_eq!(*seen.lock().unwrap(), 0, "handler must not run");
+
+    // A chunked body at the limit is accepted.
+    let mut req =
+        b"POST / HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+            .to_vec();
+    req.extend_from_slice(b"400\r\n");
+    req.extend_from_slice(&[b'a'; 1024]);
+    req.extend_from_slice(b"\r\n0\r\n\r\n");
+    let out = exchange(addr, &req).await;
+    assert_eq!(parse_responses(&out, &[])[0].status, 200);
+}
 
 #[tokio::test]
 async fn chunked_extensions_trailers_and_split_writes() {

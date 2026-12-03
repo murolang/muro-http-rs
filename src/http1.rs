@@ -57,11 +57,17 @@ fn http1_line(buf: &[u8]) -> bool {
             if line.ends_with(b"\r") {
                 line = &line[..line.len() - 1];
             }
-            // Anything that looks like an HTTP/1.x request line (it names
-            // an `HTTP/` version) goes to the book, which answers a
-            // malformed one with 400. Other lines are an invalid HTTP/2
-            // preface and get GOAWAY.
-            line.windows(5).any(|w| w.eq_ignore_ascii_case(b"HTTP/"))
+            // A request line that names an HTTP/1.x version goes to the
+            // book, which answers a malformed one with 400. Everything
+            // else is an invalid HTTP/2 preface and gets GOAWAY
+            // (RFC 9113 3.4): a corrupted `PRI * HTTP/2.0` preface, a
+            // request line naming HTTP/2 or later, or no version at all.
+            if line.starts_with(b"PRI ") {
+                return false;
+            }
+            line.split(|&b| b == b' ')
+                .find(|t| t.len() >= 5 && t[..5].eq_ignore_ascii_case(b"HTTP/"))
+                .is_some_and(|t| matches!(t.get(5), Some(b'0' | b'1')))
         }
         // No complete first line yet: it may still be a (long or slow)
         // HTTP/1.1 request line, so the caller keeps reading up to
@@ -361,6 +367,12 @@ where
             }
             Ok(v) => v,
         };
+        if body.len() as u64 > self.cfg.max_body {
+            // A chunked body has no declared length for the book to
+            // check up front; bound the decoded size here.
+            let _ = self.io.write_all(&protocol_status(413)).await;
+            return Ok(Drive::Close);
+        }
         let headers = parse_headers(&self.buf[..hend]);
         let head = method.eq_ignore_ascii_case("HEAD");
         let http11 = version == "HTTP/1.1";

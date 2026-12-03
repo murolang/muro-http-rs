@@ -15,7 +15,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${AUTOBAHN_OUT:-$ROOT/target/autobahn}"
-IMAGE="${AUTOBAHN_IMAGE:-crossbario/autobahn-testsuite:latest}"
+IMAGE="${AUTOBAHN_IMAGE:-crossbario/autobahn-testsuite:25.10.1}"
 CASES="${AUTOBAHN_CASES:-[\"*\"]}"
 EXCLUDE="${AUTOBAHN_EXCLUDE:-[\"12.*\", \"13.*\"]}"
 WSTEST="${WSTEST:-}"

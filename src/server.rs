@@ -199,7 +199,11 @@ async fn read_preface(mut stream: TcpStream, idle_ms: u64) -> io::Result<(TcpStr
             break;
         }
         let mut tmp = [0u8; 4096];
-        let n = tokio::time::timeout_at(deadline, stream.read(&mut tmp))
+        // Never read past `SNIFF_LIMIT` + 1 bytes in total.
+        let cap = (http1::SNIFF_LIMIT + 1)
+            .saturating_sub(buf.len())
+            .min(tmp.len());
+        let n = tokio::time::timeout_at(deadline, stream.read(&mut tmp[..cap]))
             .await
             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "idle"))??;
         if n == 0 {

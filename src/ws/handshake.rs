@@ -1,6 +1,8 @@
 //! The RFC 6455 section 4 opening handshake, server side.
 
 use super::sha1::{base64_decode, base64_encode, sha1};
+#[cfg(test)]
+use crate::handler::Header;
 use crate::handler::{Request, Response};
 
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -53,6 +55,9 @@ pub fn validate(req: &Request) -> Result<String, Response> {
     }
     if req.version != "HTTP/1.1" {
         return Err(refuse(400, "websocket upgrade needs HTTP/1.1"));
+    }
+    if !is_upgrade(req) {
+        return Err(refuse(400, "missing Upgrade: websocket"));
     }
     if !header_values(req, "connection").any(|v| has_token(v, "upgrade")) {
         return Err(refuse(400, "missing Connection: Upgrade"));
@@ -109,6 +114,45 @@ mod tests {
             accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
             "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
         );
+    }
+
+    fn upgrade_req(extra: &[(&str, &str)]) -> Request {
+        let mut headers = vec![
+            Header::new("Host", "t"),
+            Header::new("Connection", "Upgrade"),
+            Header::new("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="),
+            Header::new("Sec-WebSocket-Version", "13"),
+        ];
+        headers.extend(extra.iter().map(|(n, v)| Header::new(*n, *v)));
+        Request {
+            method: "GET".into(),
+            target: "/".into(),
+            path: "/".into(),
+            query: String::new(),
+            version: "HTTP/1.1".into(),
+            scheme: "http".into(),
+            headers,
+            body: Vec::new(),
+            peer: None,
+            stream_id: 0,
+        }
+    }
+
+    #[test]
+    fn validate_requires_upgrade_websocket() {
+        let ok = validate(&upgrade_req(&[("Upgrade", "WebSocket")]));
+        assert_eq!(ok.unwrap(), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+        assert!(validate(&upgrade_req(&[("Upgrade", "h2c, websocket")])).is_ok());
+        for extra in [
+            &[][..],
+            &[("Upgrade", "h2c")][..],
+            &[("Upgrade", "websockets")][..],
+            &[("Upgrade", "")][..],
+        ] {
+            let err = validate(&upgrade_req(extra)).unwrap_err();
+            assert_eq!(err.status, 400, "{extra:?}");
+            assert!(err.close);
+        }
     }
 
     #[test]
