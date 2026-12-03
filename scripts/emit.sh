@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Regenerate src/muro_rt.rs and src/protocol/*.rs from a muro-http checkout.
+# Requires a compiled Muro compiler (0.25.0 or later) with --backend rust,
+# --runtime-module, --emit-runtime, and --fuel.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+MURO_SRC="${MURO_SRC:-${HOME}/Research/muro}"
+MURO_HTTP="${MURO_HTTP:-${HOME}/Research/muro-http}"
+FUEL="${FUEL:-5000000}"
+RUNTIME_MODULE="${RUNTIME_MODULE:-crate::muro_rt}"
+
+if [[ ! -d "${MURO_SRC}" ]]; then
+  echo "muro compiler checkout not found: ${MURO_SRC} (set MURO_SRC)" >&2
+  exit 1
+fi
+if [[ ! -d "${MURO_HTTP}/priv/muro" ]]; then
+  echo "muro-http books not found under ${MURO_HTTP}/priv/muro (set MURO_HTTP)" >&2
+  exit 1
+fi
+
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/muro-http-rs-emit.XXXXXX")"
+cleanup() { rm -rf "${WORKDIR}"; }
+trap cleanup EXIT
+
+cp -R "${MURO_HTTP}/priv/muro/." "${WORKDIR}/"
+
+# Emit writes <stem>.rs beside each book. Use a shared runtime module so
+# muro__slice and muro__Nat are the same type across books.
+books=(
+  http/request
+  http/session
+  http/family
+  http/admit
+  http/conn
+  http/step
+  http/render
+  http2/h2
+  http2/hpack
+  http2/h2sem
+  challenge/body
+  challenge/route
+  challenge/decide
+)
+
+emit() {
+  local book="$1"
+  local extra=()
+  shift
+  if [[ $# -gt 0 ]]; then
+    extra=("$@")
+  fi
+  echo "emit ${book}..."
+  (
+    cd "${MURO_SRC}"
+    MIX_ENV="${MIX_ENV:-prod}" mix muro.emit \
+      "${WORKDIR}/${book}.muro" \
+      --backend rust \
+      --runtime-module "${RUNTIME_MODULE}" \
+      --fuel "${FUEL}" \
+      "${extra[@]}"
+  )
+}
+
+# Runtime is identical for every book; write it once with the first book.
+emit "${books[0]}" --emit-runtime
+
+for book in "${books[@]:1}"; do
+  emit "${book}"
+done
+
+DEST="${ROOT}/src/protocol"
+mkdir -p "${DEST}"
+install -m 0644 "${WORKDIR}/http/request.rs"   "${DEST}/request.rs"
+install -m 0644 "${WORKDIR}/http/session.rs"   "${DEST}/session.rs"
+install -m 0644 "${WORKDIR}/http/family.rs"    "${DEST}/family.rs"
+install -m 0644 "${WORKDIR}/http/admit.rs"     "${DEST}/admit.rs"
+install -m 0644 "${WORKDIR}/http/conn.rs"      "${DEST}/conn.rs"
+install -m 0644 "${WORKDIR}/http/step.rs"      "${DEST}/step.rs"
+install -m 0644 "${WORKDIR}/http/render.rs"    "${DEST}/render.rs"
+install -m 0644 "${WORKDIR}/http2/h2.rs"       "${DEST}/h2.rs"
+install -m 0644 "${WORKDIR}/http2/hpack.rs"    "${DEST}/hpack.rs"
+install -m 0644 "${WORKDIR}/http2/h2sem.rs"    "${DEST}/h2sem.rs"
+install -m 0644 "${WORKDIR}/challenge/body.rs" "${DEST}/body.rs"
+install -m 0644 "${WORKDIR}/challenge/route.rs" "${DEST}/route.rs"
+install -m 0644 "${WORKDIR}/challenge/decide.rs" "${DEST}/decide.rs"
+# muro_rt.rs is written beside the first book.
+install -m 0644 "${WORKDIR}/http/muro_rt.rs" "${ROOT}/src/muro_rt.rs"
+
+# The generated header names the temporary book path. Rewrite it to a
+# stable, checkout-relative path so the tree is reproducible.
+python3 - "${MURO_HTTP}" "${WORKDIR}" "${ROOT}" <<'PY'
+import pathlib, sys
+muro_http = pathlib.Path(sys.argv[1]).resolve()
+work = pathlib.Path(sys.argv[2]).resolve()
+root = pathlib.Path(sys.argv[3]).resolve()
+replacements = []
+for path in sorted((root / "src" / "protocol").glob("*.rs")) + [root / "src" / "muro_rt.rs"]:
+    text = path.read_text()
+    orig = text
+    text = text.replace(f"from {work}/", "from priv/muro/")
+    text = text.replace(f"from {work}", "from priv/muro")
+    # Also cover any leftover absolute prefix.
+    text = text.replace(str(work) + "/", "priv/muro/")
+    if text != orig:
+        path.write_text(text)
+        replacements.append(path.name)
+print("rewrote headers:", ", ".join(replacements) or "(none)")
+PY
+
+echo "wrote src/muro_rt.rs and src/protocol/*.rs"
+wc -l "${ROOT}/src/muro_rt.rs" "${ROOT}/src/protocol"/*.rs

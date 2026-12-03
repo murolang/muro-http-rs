@@ -1,0 +1,1342 @@
+//! One HTTP/2 connection as a value: bytes in, frames out.
+//!
+//! Protocol decisions come from the emitted `h2`, `hpack`, and `h2sem`
+//! books. This module keeps buffers, the stream table, and the write
+//! queue, following `c/host_h2.c` of muro-http.
+
+use crate::date::imf_fixdate;
+use crate::h2::err_word;
+use crate::h2::headers::{self, Table};
+use crate::handler::{Handler, Header, Request, drop_hop_header};
+use crate::muro_rt::muro__slice_of;
+use crate::protocol::h2::{
+    self, Class, ErrCode, Event, Fault, FrameType, Preface, Role, StreamState,
+};
+use crate::protocol::h2sem::{self, Mode};
+
+const OUT_PAUSE: usize = 1 << 20;
+const TABLE_SIZE: u64 = 4096;
+const CONN_WU: u64 = 1_048_576;
+const IN_MAX: usize = 256 * 1024;
+const HDR_MAX: usize = 65_536;
+pub const DEFAULT_STREAMS: i32 = 100;
+pub const MAX_STREAMS: i32 = 256;
+const DEFAULT_MAX_BODY: u64 = 8_388_608;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Recv {
+    Ok,
+    Stream,
+    Conn,
+}
+
+struct Stream {
+    id: u64,
+    st: StreamState,
+    send_win: i64,
+    recv_win: i64,
+    used: bool,
+    headers_done: bool,
+    hdr_es: bool,
+    end_recv: bool,
+    responded: bool,
+    discard: bool,
+    rst_sent: bool,
+    block_drop: bool,
+    len_fault: bool,
+    has_len: u64,
+    length: u64,
+    got: u64,
+    hdr: Vec<u8>,
+    fields: Vec<(Vec<u8>, Vec<u8>)>,
+    req_body: Vec<u8>,
+    resp_ready: bool,
+    resp_hdr_sent: bool,
+    resp_no_body: bool,
+    resp_block: Vec<u8>,
+    resp_block_off: usize,
+    resp_body: Vec<u8>,
+    resp_body_off: usize,
+}
+
+impl Stream {
+    fn new(id: u64, send_win: i64) -> Self {
+        Self {
+            id,
+            st: h2::ssIdle(),
+            send_win,
+            recv_win: h2sem::defaultWindow(),
+            used: true,
+            headers_done: false,
+            hdr_es: false,
+            end_recv: false,
+            responded: false,
+            discard: false,
+            rst_sent: false,
+            block_drop: false,
+            len_fault: false,
+            has_len: 0,
+            length: 0,
+            got: 0,
+            hdr: Vec::new(),
+            fields: Vec::new(),
+            req_body: Vec::new(),
+            resp_ready: false,
+            resp_hdr_sent: false,
+            resp_no_body: false,
+            resp_block: Vec::new(),
+            resp_block_off: 0,
+            resp_body: Vec::new(),
+            resp_body_off: 0,
+        }
+    }
+
+    fn is_active(&self) -> bool {
+        matches!(
+            self.st,
+            StreamState::ssOpen
+                | StreamState::ssHalfClosedLocal
+                | StreamState::ssHalfClosedRemote
+                | StreamState::ssReservedLocal
+                | StreamState::ssReservedRemote
+        )
+    }
+}
+
+/// The connection queued a GOAWAY (or is already closing). Write any
+/// pending bytes, then close the socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Closing;
+
+impl std::fmt::Display for Closing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HTTP/2 connection is closing")
+    }
+}
+
+impl std::error::Error for Closing {}
+
+/// One HTTP/2 connection. Feed plaintext (already decrypted) with
+/// [`Connection::input`]; take bytes to write with [`Connection::take_out`].
+pub struct Connection<H> {
+    handler: H,
+    max_body: u64,
+    preface_ok: bool,
+    saw_settings: bool,
+    goaway: bool,
+    peer_goaway: bool,
+    conn_wu_sent: bool,
+    expect: u64,
+    last_sid: u64,
+    peer_max_frame: u64,
+    our_max_frame: u64,
+    peer_init_window: u64,
+    send_conn: i64,
+    recv_conn: i64,
+    dec: Table,
+    streams: Vec<Stream>,
+    max_streams: i32,
+    inp: Vec<u8>,
+    out: Vec<u8>,
+    skip: usize,
+    scheme: String,
+    last_fault: u64,
+}
+
+impl<H: Handler> Connection<H> {
+    pub fn new(handler: H, max_body: u64, max_streams: i32, scheme: &str) -> Option<Self> {
+        let max_streams = if max_streams == 0 {
+            DEFAULT_STREAMS
+        } else {
+            max_streams
+        };
+        if !(1..=MAX_STREAMS).contains(&max_streams) {
+            return None;
+        }
+        let max_body = if max_body == 0 {
+            DEFAULT_MAX_BODY
+        } else {
+            max_body
+        };
+        let mut c = Self {
+            handler,
+            max_body,
+            preface_ok: false,
+            saw_settings: false,
+            goaway: false,
+            peer_goaway: false,
+            conn_wu_sent: false,
+            expect: 0,
+            last_sid: 0,
+            peer_max_frame: h2::defaultMaxFrame(),
+            our_max_frame: h2::defaultMaxFrame(),
+            peer_init_window: h2sem::defaultWindow() as u64,
+            send_conn: h2sem::defaultWindow(),
+            recv_conn: h2sem::defaultWindow(),
+            dec: Table::new(TABLE_SIZE),
+            streams: Vec::new(),
+            max_streams,
+            inp: Vec::new(),
+            out: Vec::new(),
+            skip: 0,
+            scheme: scheme.to_string(),
+            last_fault: 0,
+        };
+        c.queue_preface_settings();
+        Some(c)
+    }
+
+    pub fn is_closing(&self) -> bool {
+        self.goaway
+    }
+
+    pub fn take_out(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.out)
+    }
+
+    pub fn pending(&self) -> &[u8] {
+        &self.out
+    }
+
+    pub fn peer_closed(&mut self) {
+        if !self.goaway {
+            self.goaway_code(0);
+        }
+    }
+
+    pub fn idle(&mut self) {
+        self.peer_closed();
+    }
+
+    /// Append plaintext bytes. `Err` means a connection error is queued;
+    /// write what is pending, then close.
+    pub fn input(&mut self, p: &[u8]) -> Result<(), Closing> {
+        self.feed(p).map_err(|()| Closing)
+    }
+
+    fn feed(&mut self, p: &[u8]) -> Result<(), ()> {
+        if self.goaway {
+            return Err(());
+        }
+        if self.inp.len().saturating_add(p.len()) > IN_MAX {
+            self.goaway_code(err_word(ErrCode::enhanceYourCalm));
+            return Err(());
+        }
+        self.inp.extend_from_slice(p);
+        self.drive()
+    }
+
+    fn drive(&mut self) -> Result<(), ()> {
+        let rc = self.process_in();
+        if rc.is_err() && !self.goaway {
+            self.goaway_code(err_word(ErrCode::internalError));
+        }
+        if !self.goaway {
+            self.pump();
+        }
+        if self.goaway { Err(()) } else { rc }
+    }
+
+    fn process_in(&mut self) -> Result<(), ()> {
+        let mut guard = 0u32;
+        while !self.goaway && self.out.len() < OUT_PAUSE && guard < 100_000 {
+            guard += 1;
+            if self.skip > 0 {
+                let n = self.skip.min(self.inp.len());
+                self.consume_in(n);
+                self.skip -= n;
+                if self.skip > 0 || self.inp.is_empty() {
+                    return Ok(());
+                }
+                continue;
+            }
+            if !self.preface_ok {
+                let pre = h2::checkPreface(muro__slice_of(&self.inp));
+                if pre == Preface::prefacePartial {
+                    return Ok(());
+                }
+                if pre == Preface::prefaceBad {
+                    self.goaway_code(err_word(ErrCode::protocolError));
+                    return Err(());
+                }
+                self.consume_in(h2::prefaceLen() as usize);
+                self.preface_ok = true;
+                if !self.conn_wu_sent {
+                    self.conn_wu_sent = true;
+                    if self.send_wu_conn(CONN_WU).is_err() {
+                        return Err(());
+                    }
+                }
+                continue;
+            }
+            if self.inp.len() < 9 {
+                return Ok(());
+            }
+            let sl = muro__slice_of(&self.inp);
+            let v = h2::checkFrame(
+                sl.clone(),
+                self.our_max_frame,
+                Role::roleServer,
+                self.expect,
+            );
+            let cls = h2::classOf(v);
+            if cls == Class::clsMore {
+                return Ok(());
+            }
+            let len = h2::hdrLen(sl.clone());
+            let ty = h2::hdrType(sl.clone());
+            let flags = h2::hdrFlags(sl.clone());
+            let sid = h2::hdrSid(sl);
+            if self.inp.len() < 9 + len as usize {
+                if cls == Class::clsConn {
+                    self.goaway_code(err_word(h2::codeOf(v)));
+                    return Err(());
+                }
+                if cls == Class::clsStream
+                    && ty != typ(FrameType::ftHeaders)
+                    && ty != typ(FrameType::ftContinuation)
+                {
+                    let recv = self.state_recv(ty, flags, sid);
+                    if recv == Recv::Conn {
+                        return Err(());
+                    }
+                    let code = err_word(h2::codeOf(v));
+                    if let Some(i) = self.find_stream(sid) {
+                        self.stream_rst(i, code);
+                    } else if sid != 0 {
+                        self.emit_rst(sid, code);
+                    }
+                    self.skip = (9 + len as usize) - self.inp.len();
+                    self.consume_in(self.inp.len());
+                    return Ok(());
+                }
+                return Ok(());
+            }
+            let ecode = h2::codeOf(v);
+            if self.handle_frame(len, ty, flags, sid, cls, ecode).is_err() {
+                return Err(());
+            }
+            if !self.goaway {
+                self.expect = h2::nextExpect(ty, flags, sid, self.expect);
+            }
+            self.consume_in(9 + len as usize);
+        }
+        if self.goaway { Err(()) } else { Ok(()) }
+    }
+
+    fn handle_frame(
+        &mut self,
+        len: u64,
+        ty: u64,
+        flags: u64,
+        sid: u64,
+        cls: Class,
+        ecode: ErrCode,
+    ) -> Result<(), ()> {
+        let payload = self.inp[9..9 + len as usize].to_vec();
+        if !self.saw_settings && (ty != typ(FrameType::ftSettings) || flags & h2::flagAck() != 0) {
+            self.goaway_code(err_word(ErrCode::protocolError));
+            return Err(());
+        }
+        if ty == typ(FrameType::ftHeaders) && sid != 0 && sid & 1 == 0 {
+            self.goaway_code(err_word(ErrCode::protocolError));
+            return Err(());
+        }
+        if cls == Class::clsConn {
+            self.goaway_code(err_word(ecode));
+            return Err(());
+        }
+        if cls == Class::clsIgnore {
+            return Ok(());
+        }
+        if cls == Class::clsStream {
+            let headers = ty == typ(FrameType::ftHeaders);
+            let recv = self.state_recv(ty, flags, sid);
+            if recv == Recv::Conn {
+                return Err(());
+            }
+            if headers && self.find_stream(sid).is_none() && sid > self.last_sid {
+                self.alloc_stream(sid);
+                if sid > self.last_sid {
+                    self.last_sid = sid;
+                }
+                let _ = self.state_recv(ty, flags, sid);
+            }
+            let code = err_word(ecode);
+            if let Some(i) = self.find_stream(sid) {
+                self.stream_rst(i, code);
+            } else if sid != 0 {
+                self.emit_rst(sid, code);
+            }
+            if headers && let Some(i) = self.find_stream(sid) {
+                self.streams[i].block_drop = true;
+                return self.take_hdr_frag(i, flags, &payload, true);
+            }
+            return Ok(());
+        }
+        if ty == typ(FrameType::ftSettings) {
+            return self.on_settings(&payload, flags);
+        }
+        if ty == typ(FrameType::ftPing) {
+            if flags & h2::flagAck() != 0 {
+                return Ok(());
+            }
+            self.put_frame(8, typ(FrameType::ftPing), h2::flagAck(), 0, &payload);
+            return Ok(());
+        }
+        if ty == typ(FrameType::ftGoaway) {
+            self.peer_goaway = true;
+            return Ok(());
+        }
+        if ty == typ(FrameType::ftWindowUpdate) {
+            let incr = if payload.len() >= 4 {
+                u32::from_be_bytes([payload[0], payload[1], payload[2], payload[3]]) as u64
+            } else {
+                0
+            };
+            if sid == 0 {
+                return match wu_result(0, self.send_conn, incr) {
+                    Wu::Ok(w) => {
+                        self.send_conn = w;
+                        Ok(())
+                    }
+                    Wu::Stream(code) | Wu::Conn(code) => {
+                        self.goaway_code(code);
+                        Err(())
+                    }
+                };
+            }
+            match self.state_recv(ty, flags, sid) {
+                Recv::Conn => return Err(()),
+                Recv::Stream => {
+                    let code = self.last_fault;
+                    if let Some(i) = self.find_stream(sid) {
+                        self.stream_rst(i, code);
+                    } else {
+                        self.emit_rst(sid, code);
+                    }
+                    return Ok(());
+                }
+                Recv::Ok => {}
+            }
+            let Some(i) = self.find_stream(sid) else {
+                return Ok(());
+            };
+            match wu_result(sid, self.streams[i].send_win, incr) {
+                Wu::Ok(w) => {
+                    self.streams[i].send_win = w;
+                    Ok(())
+                }
+                Wu::Conn(code) => {
+                    self.goaway_code(code);
+                    Err(())
+                }
+                Wu::Stream(code) => {
+                    self.stream_rst(i, code);
+                    Ok(())
+                }
+            }
+        } else if ty == typ(FrameType::ftHeaders) {
+            self.on_headers_ok(flags, sid, &payload)
+        } else if ty == typ(FrameType::ftContinuation) {
+            self.on_cont(flags, sid, &payload)
+        } else if ty == typ(FrameType::ftData) {
+            let recv = self.state_recv(ty, flags, sid);
+            if recv == Recv::Conn {
+                return Err(());
+            }
+            if recv == Recv::Stream {
+                let code = self.last_fault;
+                let rc = self.on_data(sid, flags, &payload);
+                if self.goaway {
+                    return Err(());
+                }
+                if let Some(i) = self.find_stream(sid) {
+                    self.stream_rst(i, code);
+                } else {
+                    self.emit_rst(sid, code);
+                }
+                return rc;
+            }
+            self.on_data(sid, flags, &payload)
+        } else if ty == typ(FrameType::ftRstStream) {
+            if self.state_recv(ty, flags, sid) == Recv::Conn {
+                return Err(());
+            }
+            if let Some(i) = self.find_stream(sid) {
+                self.streams[i].rst_sent = true;
+                self.streams[i].resp_ready = false;
+            }
+            Ok(())
+        } else if ty == typ(FrameType::ftPriority) {
+            match self.state_recv(ty, flags, sid) {
+                Recv::Conn => Err(()),
+                Recv::Stream => {
+                    let code = self.last_fault;
+                    if let Some(i) = self.find_stream(sid) {
+                        self.stream_rst(i, code);
+                    } else {
+                        self.emit_rst(sid, code);
+                    }
+                    Ok(())
+                }
+                Recv::Ok => Ok(()),
+            }
+        } else {
+            Ok(())
+        }
+    }
+
+    fn on_settings(&mut self, p: &[u8], flags: u64) -> Result<(), ()> {
+        let err = h2::settingsCode(Role::roleServer, muro__slice_of(p));
+        if err != 0 {
+            self.goaway_code(err);
+            return Err(());
+        }
+        if flags & h2::flagAck() != 0 {
+            return Ok(());
+        }
+        let mut i = 0;
+        while i + 6 <= p.len() {
+            let id = u16::from_be_bytes([p[i], p[i + 1]]) as u64;
+            let val = u32::from_be_bytes([p[i + 2], p[i + 3], p[i + 4], p[i + 5]]) as u64;
+            if id == 1 {
+                let cap = val.min(TABLE_SIZE);
+                // Decoder table size is ours to advertise; the encoder
+                // table tracks the peer's SETTINGS_HEADER_TABLE_SIZE.
+                let _ = cap;
+            } else if id == h2::setInitialWindow() {
+                for s in &mut self.streams {
+                    if !s.used {
+                        continue;
+                    }
+                    let w = h2sem::initialUpdate(self.peer_init_window, val, s.send_win);
+                    if h2sem::winClass(w) == h2sem::clsConnW() {
+                        self.goaway_code(h2sem::winCode(w));
+                        return Err(());
+                    }
+                    if h2sem::winClass(w) == h2sem::clsOkW() {
+                        s.send_win = h2sem::winValue(w);
+                    }
+                }
+                self.peer_init_window = val;
+            } else if id == h2::setMaxFrame() && h2::maxFrameOk(val) {
+                self.peer_max_frame = val;
+            }
+            i += 6;
+        }
+        self.saw_settings = true;
+        self.put_frame(0, typ(FrameType::ftSettings), h2::flagAck(), 0, &[]);
+        Ok(())
+    }
+
+    fn on_headers_ok(&mut self, flags: u64, sid: u64, p: &[u8]) -> Result<(), ()> {
+        let mut created = false;
+        let mut too_many = false;
+        if self.find_stream(sid).is_none() {
+            let ev = if flags & h2::flagEndStream() != 0 {
+                h2::evRecvHeadersEnd()
+            } else {
+                h2::evRecvHeaders()
+            };
+            match self.refuse_new(sid, ev) {
+                Recv::Ok => {}
+                Recv::Conn => return Err(()),
+                Recv::Stream => return Ok(()),
+            }
+            too_many = self.count_active() >= self.max_streams as usize || self.peer_goaway;
+            if self.alloc_stream(sid).is_none() {
+                self.goaway_code(err_word(ErrCode::enhanceYourCalm));
+                return Err(());
+            }
+            created = true;
+            if sid > self.last_sid {
+                self.last_sid = sid;
+            }
+        }
+        let recv = self.state_recv(typ(FrameType::ftHeaders), flags, sid);
+        if recv == Recv::Conn {
+            return Err(());
+        }
+        let i = self
+            .find_stream(sid)
+            .expect("stream just allocated or found");
+        if recv == Recv::Stream {
+            let code = self.last_fault;
+            self.stream_rst(i, code);
+            self.streams[i].block_drop = true;
+            return self.take_hdr_frag(i, flags, p, true);
+        }
+        if (created && too_many) || self.streams[i].rst_sent {
+            self.stream_rst(i, err_word(ErrCode::refusedStream));
+            self.streams[i].block_drop = true;
+            return self.take_hdr_frag(i, flags, p, true);
+        }
+        self.take_hdr_frag(i, flags, p, true)
+    }
+
+    fn on_cont(&mut self, flags: u64, sid: u64, p: &[u8]) -> Result<(), ()> {
+        let Some(i) = self.find_stream(sid) else {
+            self.goaway_code(err_word(ErrCode::protocolError));
+            return Err(());
+        };
+        self.take_hdr_frag(i, flags, p, false)
+    }
+
+    fn take_hdr_frag(
+        &mut self,
+        i: usize,
+        flags: u64,
+        p: &[u8],
+        headers_frame: bool,
+    ) -> Result<(), ()> {
+        let (frag, es) = if headers_frame {
+            match frag_range(flags, p) {
+                None => {
+                    self.goaway_code(err_word(ErrCode::protocolError));
+                    return Err(());
+                }
+                Some(f) => (f, flags & h2::flagEndStream() != 0),
+            }
+        } else {
+            (p, false)
+        };
+        if es {
+            self.streams[i].hdr_es = true;
+        }
+        if self.streams[i].hdr.len().saturating_add(frag.len()) > HDR_MAX {
+            self.goaway_code(err_word(ErrCode::enhanceYourCalm));
+            return Err(());
+        }
+        self.streams[i].hdr.extend_from_slice(frag);
+        if flags & h2::flagEndHeaders() != 0 {
+            self.finish_block(i)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn finish_block(&mut self, i: usize) -> Result<(), ()> {
+        let drop = self.streams[i].block_drop || self.streams[i].rst_sent;
+        let trailer = self.streams[i].headers_done && !drop;
+        let blk = self.streams[i].hdr.clone();
+        if trailer && !self.streams[i].hdr_es {
+            let rc = self.decode_block(i, &blk, true, true);
+            self.streams[i].hdr.clear();
+            if rc.is_err() || self.goaway || self.streams[i].rst_sent {
+                return rc;
+            }
+            self.stream_rst(i, err_word(ErrCode::protocolError));
+            return Ok(());
+        }
+        let keep = !drop;
+        let rc = self.decode_block(i, &blk, trailer, keep);
+        self.streams[i].hdr.clear();
+        self.streams[i].block_drop = false;
+        if rc.is_err() || self.goaway || self.streams[i].rst_sent || drop {
+            return rc;
+        }
+        if self.streams[i].hdr_es {
+            self.streams[i].end_recv = true;
+            let fin = h2sem::finishStream(
+                self.streams[i].has_len,
+                self.streams[i].length,
+                self.streams[i].got,
+            );
+            if h2sem::faultCode(fin) != 0 {
+                self.stream_rst(i, h2sem::faultCode(fin));
+                return Ok(());
+            }
+            self.maybe_respond(i);
+            if self.goaway {
+                return Err(());
+            }
+        }
+        Ok(())
+    }
+
+    fn decode_block(&mut self, i: usize, blk: &[u8], trailer: bool, keep: bool) -> Result<(), ()> {
+        let mode = if trailer {
+            Mode::mTrailer
+        } else {
+            Mode::mRequest
+        };
+        match headers::decode(&mut self.dec, blk, mode, keep) {
+            Err(code) => {
+                self.goaway_code(code);
+                Err(())
+            }
+            Ok((fields, hs)) => {
+                if !keep {
+                    return Ok(());
+                }
+                if h2sem::hsFault(hs) != 0 {
+                    self.stream_rst(i, h2sem::hsCode(hs));
+                    return Ok(());
+                }
+                if trailer {
+                    return Ok(());
+                }
+                self.streams[i].fields = fields;
+                self.streams[i].has_len = h2sem::hsHasLength(hs);
+                self.streams[i].length = h2sem::hsLength(hs);
+                self.streams[i].headers_done = true;
+                Ok(())
+            }
+        }
+    }
+
+    fn on_data(&mut self, sid: u64, flags: u64, p: &[u8]) -> Result<(), ()> {
+        let flen = p.len() as u64;
+        let (data, pad_ok) = data_payload(flags, p);
+        if !pad_ok {
+            self.goaway_code(err_word(ErrCode::protocolError));
+            return Err(());
+        }
+        let sw = self
+            .find_stream(sid)
+            .map(|i| self.streams[i].recv_win)
+            .unwrap_or_else(h2sem::defaultWindow);
+        let a = h2sem::dataRecv(self.recv_conn, sw, flen);
+        let cls = h2sem::acctClass(a);
+        if cls == h2sem::clsConnW() {
+            self.goaway_code(h2sem::acctCode(a));
+            return Err(());
+        }
+        if cls == h2sem::clsStreamW() {
+            self.recv_conn = h2sem::acctConn(a);
+            if flen != 0 && self.send_wu_conn(flen).is_err() {
+                return Err(());
+            }
+            let code = h2sem::acctCode(a);
+            if let Some(i) = self.find_stream(sid) {
+                self.stream_rst(i, code);
+            } else {
+                self.emit_rst(sid, code);
+            }
+            return Ok(());
+        }
+        self.recv_conn = h2sem::acctConn(a);
+        if let Some(i) = self.find_stream(sid) {
+            self.streams[i].recv_win = h2sem::acctStream(a);
+        }
+        if flen != 0 && self.send_wu_conn(flen).is_err() {
+            return Err(());
+        }
+        if let Some(i) = self.find_stream(sid)
+            && flen != 0
+            && self.send_wu_stream(i, flen).is_err()
+        {
+            return Err(());
+        }
+        let Some(i) = self.find_stream(sid) else {
+            return Ok(());
+        };
+        if self.streams[i].rst_sent {
+            return Ok(());
+        }
+        if !self.streams[i].len_fault && !self.streams[i].discard {
+            let b = h2sem::dataStep(
+                self.streams[i].has_len,
+                self.streams[i].length,
+                self.streams[i].got,
+                data.len() as u64,
+            );
+            let bf = h2sem::bodyFault(b);
+            self.streams[i].got = h2sem::bodyGot(b);
+            if bf != 0 {
+                self.streams[i].len_fault = true;
+                self.stream_rst(i, h2sem::faultCode(bf));
+                return Ok(());
+            }
+        }
+        if self.append_body(i, data).is_err() {
+            return Err(());
+        }
+        if flags & h2::flagEndStream() != 0 {
+            self.streams[i].end_recv = true;
+        }
+        if self.streams[i].end_recv
+            && self.streams[i].headers_done
+            && !self.streams[i].rst_sent
+            && !self.streams[i].discard
+            && !self.streams[i].responded
+        {
+            let fin = h2sem::finishStream(
+                self.streams[i].has_len,
+                self.streams[i].length,
+                self.streams[i].got,
+            );
+            if h2sem::faultCode(fin) != 0 {
+                self.stream_rst(i, h2sem::faultCode(fin));
+                return Ok(());
+            }
+            self.maybe_respond(i);
+            if self.goaway {
+                return Err(());
+            }
+        }
+        Ok(())
+    }
+
+    fn append_body(&mut self, i: usize, p: &[u8]) -> Result<(), ()> {
+        if p.is_empty()
+            || self.streams[i].discard
+            || self.streams[i].rst_sent
+            || self.streams[i].responded
+        {
+            return Ok(());
+        }
+        let n = p.len() as u64;
+        if n > self.max_body || self.streams[i].req_body.len() as u64 > self.max_body - n {
+            self.streams[i].discard = true;
+            self.queue_response(i, 413, true, Vec::new(), 0, Vec::new());
+            return if self.goaway { Err(()) } else { Ok(()) };
+        }
+        self.streams[i].req_body.extend_from_slice(p);
+        Ok(())
+    }
+
+    fn maybe_respond(&mut self, i: usize) {
+        if !self.streams[i].headers_done
+            || !self.streams[i].end_recv
+            || self.streams[i].responded
+            || self.streams[i].rst_sent
+            || self.goaway
+        {
+            return;
+        }
+        let mut method = Vec::new();
+        let mut path = Vec::new();
+        let mut authority = Vec::new();
+        let mut scheme = self.scheme.as_bytes().to_vec();
+        let mut headers = Vec::new();
+        for (n, v) in &self.streams[i].fields {
+            if n == b":method" {
+                method = v.clone();
+            } else if n == b":path" {
+                path = v.clone();
+            } else if n == b":authority" {
+                authority = v.clone();
+            } else if n == b":scheme" {
+                scheme = v.clone();
+            } else if n.first() != Some(&b':') {
+                headers.push(Header::new(
+                    String::from_utf8_lossy(n).into_owned(),
+                    String::from_utf8_lossy(v).into_owned(),
+                ));
+            }
+        }
+        if !authority.is_empty() && headers.iter().all(|h| !h.name.eq_ignore_ascii_case("host")) {
+            headers.push(Header::new(
+                "host",
+                String::from_utf8_lossy(&authority).into_owned(),
+            ));
+        }
+        let target = String::from_utf8_lossy(&path).into_owned();
+        let (path_s, query) = split_path_query(&target);
+        let req = Request {
+            method: String::from_utf8_lossy(&method).into_owned(),
+            target: target.clone(),
+            path: path_s,
+            query,
+            version: "HTTP/2.0".into(),
+            scheme: String::from_utf8_lossy(&scheme).into_owned(),
+            headers,
+            body: self.streams[i].req_body.clone(),
+            peer: None,
+            stream_id: self.streams[i].id,
+        };
+        let head = req.is_head();
+        let resp = self.handler.handle(req);
+        let status = if (100..=999).contains(&resp.status) {
+            resp.status
+        } else {
+            500
+        };
+        let no_body = head || status == 204 || status == 304;
+        let content_len = resp.body.len();
+        let body = if no_body {
+            Vec::new()
+        } else {
+            resp.body.clone()
+        };
+        self.queue_response(i, status, no_body, body, content_len, resp.headers);
+    }
+
+    fn queue_response(
+        &mut self,
+        i: usize,
+        status: u16,
+        no_body: bool,
+        body: Vec<u8>,
+        content_len: usize,
+        headers: Vec<Header>,
+    ) {
+        if self.streams[i].responded || self.streams[i].rst_sent || self.goaway {
+            return;
+        }
+        let mut fields: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
+        fields.push((b":status".to_vec(), format!("{status}").into_bytes()));
+        for h in &headers {
+            if drop_hop_header(&h.name) {
+                continue;
+            }
+            let name = h.name.to_ascii_lowercase().into_bytes();
+            if name == b":status" {
+                continue;
+            }
+            fields.push((name, h.value.as_bytes().to_vec()));
+        }
+        if status != 204 && status != 304 && !fields.iter().any(|(n, _)| n == b"content-length") {
+            fields.push((
+                b"content-length".to_vec(),
+                content_len.to_string().into_bytes(),
+            ));
+        }
+        if !fields.iter().any(|(n, _)| n == b"date") {
+            fields.push((b"date".to_vec(), imf_fixdate().into_bytes()));
+        }
+        let mut hs = h2sem::hsInit();
+        for (n, v) in &fields {
+            hs = h2sem::fieldStep(Mode::mResponse, hs, muro__slice_of(n), muro__slice_of(v));
+        }
+        hs = h2sem::blockEnd(Mode::mResponse, hs);
+        let block = if h2sem::hsFault(hs) != 0 {
+            headers::encode(&[(b":status".to_vec(), b"500".to_vec())])
+        } else {
+            headers::encode(&fields)
+        };
+        let no_body = no_body || h2sem::hsFault(hs) != 0;
+        self.streams[i].resp_block = block;
+        self.streams[i].resp_block_off = 0;
+        self.streams[i].resp_hdr_sent = false;
+        self.streams[i].resp_no_body = no_body;
+        self.streams[i].resp_body = if no_body { Vec::new() } else { body };
+        self.streams[i].resp_body_off = 0;
+        self.streams[i].resp_ready = true;
+        self.streams[i].responded = true;
+    }
+
+    fn send_one(&mut self, i: usize) -> bool {
+        if !self.streams[i].used
+            || !self.streams[i].resp_ready
+            || self.streams[i].rst_sent
+            || self.goaway
+        {
+            return false;
+        }
+        if !self.streams[i].resp_hdr_sent
+            || self.streams[i].resp_block_off < self.streams[i].resp_block.len()
+        {
+            let es = self.streams[i].resp_no_body;
+            let ev = if es {
+                h2::evSendHeadersEnd()
+            } else {
+                h2::evSendHeaders()
+            };
+            if self.apply_event(i, ev) != Recv::Ok {
+                self.streams[i].resp_ready = false;
+                return false;
+            }
+            loop {
+                let off = self.streams[i].resp_block_off;
+                let len = self.streams[i].resp_block.len();
+                if off >= len {
+                    break;
+                }
+                let mut n = len - off;
+                if n as u64 > self.peer_max_frame {
+                    n = self.peer_max_frame as usize;
+                }
+                let first = !self.streams[i].resp_hdr_sent;
+                let mut flags = 0u64;
+                if off + n == len {
+                    flags |= h2::flagEndHeaders();
+                }
+                if first && es {
+                    flags |= h2::flagEndStream();
+                }
+                let ty = if first {
+                    typ(FrameType::ftHeaders)
+                } else {
+                    typ(FrameType::ftContinuation)
+                };
+                let payload = self.streams[i].resp_block[off..off + n].to_vec();
+                let sid = self.streams[i].id;
+                self.put_frame(n as u64, ty, flags, sid, &payload);
+                self.streams[i].resp_block_off += n;
+                self.streams[i].resp_hdr_sent = true;
+            }
+            if es {
+                self.streams[i].resp_ready = false;
+            }
+            return true;
+        }
+        if self.streams[i].resp_body_off < self.streams[i].resp_body.len() {
+            let left = self.streams[i].resp_body.len() - self.streams[i].resp_body_off;
+            let mut room = h2sem::sendable(
+                self.send_conn,
+                self.streams[i].send_win,
+                self.peer_max_frame,
+            );
+            if room == 0 || left == 0 {
+                return false;
+            }
+            if (left as u64) < room {
+                room = left as u64;
+            }
+            let a = h2sem::dataSend(
+                self.send_conn,
+                self.streams[i].send_win,
+                self.peer_max_frame,
+                room,
+            );
+            if h2sem::acctClass(a) != h2sem::clsOkW() {
+                return false;
+            }
+            let last =
+                self.streams[i].resp_body_off + room as usize == self.streams[i].resp_body.len();
+            let ev = if last {
+                h2::evSendDataEnd()
+            } else {
+                h2::evSendData()
+            };
+            if self.apply_event(i, ev) != Recv::Ok {
+                return false;
+            }
+            self.send_conn = h2sem::acctConn(a);
+            self.streams[i].send_win = h2sem::acctStream(a);
+            let flags = if last { h2::flagEndStream() } else { 0 };
+            let off = self.streams[i].resp_body_off;
+            let payload = self.streams[i].resp_body[off..off + room as usize].to_vec();
+            let sid = self.streams[i].id;
+            self.put_frame(room, typ(FrameType::ftData), flags, sid, &payload);
+            self.streams[i].resp_body_off += room as usize;
+            if last {
+                self.streams[i].resp_ready = false;
+            }
+            return true;
+        }
+        self.streams[i].resp_ready = false;
+        false
+    }
+
+    fn pump(&mut self) {
+        let mut guard = 0u32;
+        let mut progress = true;
+        while progress && !self.goaway && self.out.len() < OUT_PAUSE && guard < 100_000 {
+            guard += 1;
+            progress = false;
+            let n = self.streams.len();
+            for i in 0..n {
+                if self.out.len() >= OUT_PAUSE || self.goaway {
+                    break;
+                }
+                if self.send_one(i) {
+                    progress = true;
+                }
+            }
+        }
+        if !self.goaway {
+            self.release_done();
+        }
+    }
+
+    fn release_done(&mut self) {
+        if self.expect != 0 {
+            return;
+        }
+        for s in &mut self.streams {
+            if s.used
+                && s.st == StreamState::ssClosed
+                && !s.resp_ready
+                && !s.block_drop
+                && s.hdr.is_empty()
+            {
+                s.used = false;
+            }
+        }
+    }
+
+    fn refuse_new(&mut self, sid: u64, ev: Event) -> Recv {
+        let st = self.implied_state(sid);
+        let f = h2::fault(st, ev);
+        if f == Fault::fNone {
+            return Recv::Ok;
+        }
+        let code = err_word(h2::faultCode(f));
+        self.last_fault = code;
+        if h2::faultClass(f) == Class::clsConn {
+            self.goaway_code(code);
+            Recv::Conn
+        } else {
+            self.emit_rst(sid, code);
+            Recv::Stream
+        }
+    }
+
+    fn state_recv(&mut self, ty: u64, flags: u64, sid: u64) -> Recv {
+        let Some(ev) = recv_event(ty, flags, sid) else {
+            return Recv::Ok;
+        };
+        let st = self.implied_state(sid);
+        let f = h2::fault(st, ev);
+        if f == Fault::fNone {
+            if let Some(i) = self.find_stream(sid) {
+                self.streams[i].st = h2::next(self.streams[i].st, ev);
+            }
+            return Recv::Ok;
+        }
+        let code = err_word(h2::faultCode(f));
+        self.last_fault = code;
+        if h2::faultClass(f) == Class::clsConn {
+            self.goaway_code(code);
+            Recv::Conn
+        } else {
+            Recv::Stream
+        }
+    }
+
+    fn apply_event(&mut self, i: usize, ev: Event) -> Recv {
+        let f = h2::fault(self.streams[i].st, ev);
+        if f == Fault::fNone {
+            self.streams[i].st = h2::next(self.streams[i].st, ev);
+            return Recv::Ok;
+        }
+        let code = err_word(h2::faultCode(f));
+        self.last_fault = code;
+        if h2::faultClass(f) == Class::clsConn {
+            Recv::Conn
+        } else if h2::faultClass(f) == Class::clsStream {
+            Recv::Stream
+        } else {
+            Recv::Ok
+        }
+    }
+
+    fn implied_state(&self, sid: u64) -> StreamState {
+        if let Some(i) = self.find_stream(sid) {
+            self.streams[i].st
+        } else if sid > self.last_sid {
+            h2::ssIdle()
+        } else {
+            h2::ssClosed()
+        }
+    }
+
+    fn find_stream(&self, id: u64) -> Option<usize> {
+        self.streams.iter().position(|s| s.used && s.id == id)
+    }
+
+    fn count_active(&self) -> usize {
+        self.streams
+            .iter()
+            .filter(|s| s.used && s.is_active())
+            .count()
+    }
+
+    fn alloc_stream(&mut self, id: u64) -> Option<usize> {
+        if let Some(i) = self.streams.iter().position(|s| !s.used) {
+            self.streams[i] = Stream::new(id, self.peer_init_window as i64);
+            return Some(i);
+        }
+        self.streams
+            .push(Stream::new(id, self.peer_init_window as i64));
+        Some(self.streams.len() - 1)
+    }
+
+    fn stream_rst(&mut self, i: usize, code: u64) {
+        if !self.streams[i].used || self.streams[i].rst_sent || self.goaway {
+            return;
+        }
+        let f = h2::fault(self.streams[i].st, h2::evSendRst());
+        if f == Fault::fNone {
+            self.streams[i].st = h2::next(self.streams[i].st, h2::evSendRst());
+        } else if f == Fault::fSend && self.streams[i].st == StreamState::ssIdle {
+            self.streams[i].st = h2::ssClosed();
+        }
+        self.streams[i].rst_sent = true;
+        self.streams[i].resp_ready = false;
+        let sid = self.streams[i].id;
+        self.emit_rst(sid, code);
+    }
+
+    fn emit_rst(&mut self, sid: u64, code: u64) {
+        let p = (code as u32).to_be_bytes();
+        self.put_frame(4, typ(FrameType::ftRstStream), 0, sid, &p);
+    }
+
+    fn goaway_code(&mut self, code: u64) {
+        if self.goaway {
+            return;
+        }
+        self.goaway = true;
+        let mut p = [0u8; 8];
+        p[..4].copy_from_slice(&((self.last_sid as u32) & 0x7fff_ffff).to_be_bytes());
+        p[4..].copy_from_slice(&(code as u32).to_be_bytes());
+        self.put_frame(8, typ(FrameType::ftGoaway), 0, 0, &p);
+    }
+
+    fn send_wu_conn(&mut self, incr: u64) -> Result<(), ()> {
+        if incr == 0 {
+            return Ok(());
+        }
+        match wu_result(0, self.recv_conn, incr) {
+            Wu::Ok(w) => self.recv_conn = w,
+            Wu::Conn(code) => {
+                self.goaway_code(code);
+                return Err(());
+            }
+            Wu::Stream(_) => return Ok(()),
+        }
+        let p = ((incr as u32) & 0x7fff_ffff).to_be_bytes();
+        self.put_frame(4, typ(FrameType::ftWindowUpdate), 0, 0, &p);
+        Ok(())
+    }
+
+    fn send_wu_stream(&mut self, i: usize, incr: u64) -> Result<(), ()> {
+        if incr == 0 {
+            return Ok(());
+        }
+        let sid = self.streams[i].id;
+        match wu_result(sid, self.streams[i].recv_win, incr) {
+            Wu::Ok(w) => self.streams[i].recv_win = w,
+            Wu::Conn(code) => {
+                self.goaway_code(code);
+                return Err(());
+            }
+            Wu::Stream(_) => return Ok(()),
+        }
+        let p = ((incr as u32) & 0x7fff_ffff).to_be_bytes();
+        self.put_frame(4, typ(FrameType::ftWindowUpdate), 0, sid, &p);
+        Ok(())
+    }
+
+    fn queue_preface_settings(&mut self) {
+        let mut p = Vec::with_capacity(30);
+        let ids = [1u16, 2, 3, 4, 5];
+        let vals = [TABLE_SIZE as u32, 0, self.max_streams as u32, 65535, 16384];
+        for (id, val) in ids.into_iter().zip(vals) {
+            p.extend_from_slice(&id.to_be_bytes());
+            p.extend_from_slice(&val.to_be_bytes());
+        }
+        self.put_frame(30, typ(FrameType::ftSettings), 0, 0, &p);
+    }
+
+    fn put_frame(&mut self, len: u64, ty: u64, flags: u64, sid: u64, payload: &[u8]) {
+        let mut hdr = [0u8; 9];
+        for i in 0..9u64 {
+            hdr[i as usize] = h2::encOctet(len, ty, flags, sid, i);
+        }
+        self.out.extend_from_slice(&hdr);
+        if len > 0 {
+            self.out.extend_from_slice(&payload[..len as usize]);
+        }
+    }
+
+    fn consume_in(&mut self, n: usize) {
+        let n = n.min(self.inp.len());
+        self.inp.drain(..n);
+    }
+}
+
+enum Wu {
+    Ok(i64),
+    Stream(u64),
+    Conn(u64),
+}
+
+fn wu_result(sid: u64, w: i64, incr: u64) -> Wu {
+    let r = h2sem::windowUpdate(sid, w, incr);
+    let cls = h2sem::winClass(r);
+    if cls == h2sem::clsOkW() {
+        Wu::Ok(h2sem::winValue(r))
+    } else if cls == h2sem::clsConnW() {
+        Wu::Conn(h2sem::winCode(r))
+    } else {
+        Wu::Stream(h2sem::winCode(r))
+    }
+}
+
+fn typ(t: FrameType) -> u64 {
+    match t {
+        FrameType::ftData => 0,
+        FrameType::ftHeaders => 1,
+        FrameType::ftPriority => 2,
+        FrameType::ftRstStream => 3,
+        FrameType::ftSettings => 4,
+        FrameType::ftPushPromise => 5,
+        FrameType::ftPing => 6,
+        FrameType::ftGoaway => 7,
+        FrameType::ftWindowUpdate => 8,
+        FrameType::ftContinuation => 9,
+        FrameType::ftUnknown => 255,
+    }
+}
+
+fn recv_event(ty: u64, flags: u64, sid: u64) -> Option<Event> {
+    if ty == typ(FrameType::ftData) {
+        Some(if flags & h2::flagEndStream() != 0 {
+            h2::evRecvDataEnd()
+        } else {
+            h2::evRecvData()
+        })
+    } else if ty == typ(FrameType::ftHeaders) {
+        Some(if flags & h2::flagEndStream() != 0 {
+            h2::evRecvHeadersEnd()
+        } else {
+            h2::evRecvHeaders()
+        })
+    } else if ty == typ(FrameType::ftPriority) {
+        Some(h2::evRecvPriority())
+    } else if ty == typ(FrameType::ftRstStream) {
+        Some(h2::evRecvRst())
+    } else if ty == typ(FrameType::ftWindowUpdate) && sid != 0 {
+        Some(h2::evRecvWindow())
+    } else {
+        None
+    }
+}
+
+fn frag_range(flags: u64, p: &[u8]) -> Option<&[u8]> {
+    let mut o = 0usize;
+    let mut pad = 0usize;
+    if flags & h2::flagPadded() != 0 {
+        if p.is_empty() {
+            return None;
+        }
+        pad = p[0] as usize;
+        o = 1;
+    }
+    if flags & h2::flagPriority() != 0 {
+        o += h2::prioNeed(h2::flagPriority()) as usize;
+    }
+    if o + pad > p.len() {
+        return None;
+    }
+    Some(&p[o..p.len() - pad])
+}
+
+fn data_payload(flags: u64, p: &[u8]) -> (&[u8], bool) {
+    let mut skip = 0usize;
+    let mut pad = 0usize;
+    if flags & h2::flagPadded() != 0 {
+        if p.is_empty() {
+            return (&[], false);
+        }
+        pad = p[0] as usize;
+        skip = 1;
+    }
+    if skip + pad > p.len() {
+        return (&[], false);
+    }
+    (&p[skip..p.len() - pad], true)
+}
+
+fn split_path_query(target: &str) -> (String, String) {
+    match target.split_once('?') {
+        Some((p, q)) => (p.to_string(), q.to_string()),
+        None => (target.to_string(), String::new()),
+    }
+}

@@ -1,0 +1,36 @@
+[package]
+name = "muro-http"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "A Muro HTTP/1.1 and HTTP/2 library and server host, emitted to safe Rust."
+readme = "README.md"
+keywords = ["http", "http2", "muro"]
+categories = ["network-programming", "web-programming::http-server"]
+
+[lib]
+name = "muro_http"
+path = "src/lib.rs"
+
+[[bin]]
+name = "muro-httpd"
+path = "src/bin/muro-httpd.rs"
+
+[dependencies]
+tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "macros", "time", "sync", "signal"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1"
+rustls-pemfile = "2"
+
+[dev-dependencies]
+rcgen = "0.13"
+rustls-pki-types = "1"
+tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "macros", "time", "sync"] }
+
+[profile.dev]
+# The emitted protocol books are large; keep incremental builds light.
+debug = 1
+
+[profile.test]
+debug = 1

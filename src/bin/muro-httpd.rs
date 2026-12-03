@@ -1,0 +1,85 @@
+//! A small HTTP/1.1 + HTTP/2 server that answers `hello\n`.
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use muro_http::{Config, Response, TlsConfig, serve};
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let mut cfg = Config::default();
+    let mut cert = None::<PathBuf>;
+    let mut key = None::<PathBuf>;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--bind" => {
+                if let Some(v) = args.next() {
+                    cfg.bind = v;
+                }
+            }
+            "--port" => {
+                if let Some(v) = args.next() {
+                    cfg.port = v.parse().unwrap_or(cfg.port);
+                }
+            }
+            "--idle-ms" => {
+                if let Some(v) = args.next() {
+                    cfg.idle_ms = v.parse().unwrap_or(cfg.idle_ms);
+                }
+            }
+            "--max-body" => {
+                if let Some(v) = args.next() {
+                    cfg.max_body = v.parse().unwrap_or(cfg.max_body);
+                }
+            }
+            "--h2-max-streams" => {
+                if let Some(v) = args.next() {
+                    cfg.max_streams = v.parse().unwrap_or(cfg.max_streams);
+                }
+            }
+            "--no-http2" => cfg.http2 = false,
+            "--tls-cert" => cert = args.next().map(PathBuf::from),
+            "--tls-key" => key = args.next().map(PathBuf::from),
+            "--help" => {
+                eprintln!(
+                    "muro-httpd [--bind HOST] [--port N] [--idle-ms N] [--max-body N]\n    [--h2-max-streams N] [--no-http2] [--tls-cert PEM] [--tls-key PEM]"
+                );
+                return ExitCode::SUCCESS;
+            }
+            other => {
+                eprintln!("unknown option: {other}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    match (cert, key) {
+        (Some(c), Some(k)) => match muro_http::ServerTls::from_pem_files(&c, &k) {
+            Ok(tls) => cfg.tls = Some(TlsConfig { inner: tls }),
+            Err(e) => {
+                eprintln!("tls: {e}");
+                return ExitCode::from(1);
+            }
+        },
+        (None, None) => {}
+        _ => {
+            eprintln!("--tls-cert and --tls-key must be passed together");
+            return ExitCode::from(2);
+        }
+    }
+    if let Err(e) = serve(cfg, hello).await {
+        eprintln!("{e}");
+        return ExitCode::from(1);
+    }
+    ExitCode::SUCCESS
+}
+
+fn hello(req: muro_http::Request) -> Response {
+    if req.path == "/health" || req.path == "/" || req.path.is_empty() {
+        Response::text(200, "hello\n")
+    } else if req.method.eq_ignore_ascii_case("POST") {
+        Response::new(200, req.body).with_header("content-type", "application/octet-stream")
+    } else {
+        Response::text(404, "not found\n")
+    }
+}
