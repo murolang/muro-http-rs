@@ -18,8 +18,12 @@ src/http1.rs            HTTP/1.1 host, driven by step.muro
 src/h2/                 HTTP/2 host, driven by h2 / hpack / h2sem
 src/server.rs           tokio accept loop, h2c and TLS ALPN
 src/tls.rs              tokio-rustls server config
+src/ws/                 RFC 6455 WebSocket (handshake, framing, connection)
 src/bin/muro-httpd.rs   small hello server
 scripts/emit.sh         regenerate protocol modules from a muro-http checkout
+scripts/h2spec.sh       h2spec --strict over h2c and TLS ALPN
+scripts/autobahn.sh     Autobahn|Testsuite WebSocket fuzzingclient
+scripts/bench.sh        h2load benchmark: HTTP/1.1, h2c, TLS HTTP/2
 ```
 
 The thirteen protocol books are `request`, `session`, `family`,
@@ -60,6 +64,49 @@ use muro_http::{serve, Config, Response};
 async fn main() -> std::io::Result<()> {
     serve(Config::default(), |req| Response::text(200, "hello\n")).await
 }
+```
+
+## WebSocket
+
+RFC 6455 upgrades over HTTP/1.1 (plain, or TLS with ALPN `http/1.1`)
+are served by a `WsHandler`. The upgrade request is still framed and
+validated by the `step.muro` book; `muro-http` has no WebSocket book
+yet, so the handshake and framing in `src/ws/` are host-side Rust.
+
+```rust
+use muro_http::ws::Echo;
+use muro_http::{serve_ws, Config, Response};
+
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    serve_ws(Config::default(), |_req| Response::text(200, "hi\n"), Echo).await
+}
+```
+
+`examples/ws_echo.rs` is an echo server for conformance testing.
+`scripts/autobahn.sh` runs the Autobahn fuzzingclient against it
+(docker, or `WSTEST=/path/to/wstest`); cases 12.* and 13.*
+(permessage-deflate) are excluded.
+
+## Conformance
+
+```
+cargo test --all-targets      # HTTP/1.1 (RFC 9110/9112), HTTP/2, WebSocket
+scripts/h2spec.sh             # h2spec 2.6.0 --strict, h2c and TLS
+scripts/autobahn.sh           # Autobahn|Testsuite
+```
+
+## Benchmark
+
+`scripts/bench.sh` builds the release `muro-httpd`, boots a fresh
+server for every run (pinned with `taskset` when available), and drives
+it with `h2load` over HTTP/1.1, h2c, and TLS HTTP/2. It prints the
+median of `BENCH_RUNS` runs as a table (req/s, MB/s, latency); raw
+h2load output is kept in `target/bench`.
+
+```
+H2LOAD=h2load scripts/bench.sh
+BENCH_PROTOS="h1 h2c tls-h1 tls-h2" BENCH_C=128 BENCH_M=100 BENCH_D=20 scripts/bench.sh
 ```
 
 ## License

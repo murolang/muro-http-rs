@@ -12,8 +12,9 @@ use tokio_rustls::TlsAcceptor;
 use crate::book::Cfg as BookCfg;
 use crate::h2::connection::{Connection as H2Conn, DEFAULT_STREAMS};
 use crate::handler::Handler;
-use crate::http1::{self, Prelude};
+use crate::http1::{self, NoWebSocket, Prelude};
 use crate::tls::ServerTls;
+use crate::ws::WsHandler;
 
 /// Server configuration. Defaults match muro-http (`port` 8080, 5 s idle,
 /// 8 MiB max body, 100 concurrent HTTP/2 streams).
@@ -90,6 +91,37 @@ pub async fn serve<H: Handler>(cfg: Config, handler: H) -> io::Result<()> {
 
 /// Serve on an already-bound listener (useful in tests).
 pub async fn serve_with<H: Handler>(listener: Listener, cfg: Config, handler: H) -> io::Result<()> {
+    serve_inner(listener, cfg, handler, None::<NoWebSocket>).await
+}
+
+/// Like [`serve`], and RFC 6455 WebSocket upgrades over HTTP/1.1 (plain
+/// or TLS with ALPN `http/1.1`) go to `ws`.
+pub async fn serve_ws<H: Handler, W: WsHandler>(cfg: Config, handler: H, ws: W) -> io::Result<()> {
+    let listener = Listener::bind(&cfg).await?;
+    println!(
+        "listening {} {}",
+        listener.local_addr.ip(),
+        listener.local_addr.port()
+    );
+    serve_ws_with(listener, cfg, handler, ws).await
+}
+
+/// [`serve_ws`] on an already-bound listener.
+pub async fn serve_ws_with<H: Handler, W: WsHandler>(
+    listener: Listener,
+    cfg: Config,
+    handler: H,
+    ws: W,
+) -> io::Result<()> {
+    serve_inner(listener, cfg, handler, Some(ws)).await
+}
+
+async fn serve_inner<H: Handler, W: WsHandler>(
+    listener: Listener,
+    cfg: Config,
+    handler: H,
+    ws: Option<W>,
+) -> io::Result<()> {
     let cfg = Arc::new(cfg);
     let acceptor = cfg.tls.as_ref().map(|t| TlsAcceptor::from(t.inner.inner()));
     loop {
@@ -97,19 +129,21 @@ pub async fn serve_with<H: Handler>(listener: Listener, cfg: Config, handler: H)
         let cfg = Arc::clone(&cfg);
         let handler = handler.clone();
         let acceptor = acceptor.clone();
+        let ws = ws.clone();
         tokio::spawn(async move {
-            if let Err(e) = handle_conn(stream, peer, cfg, handler, acceptor).await {
+            if let Err(e) = handle_conn(stream, peer, cfg, handler, ws, acceptor).await {
                 let _ = e;
             }
         });
     }
 }
 
-async fn handle_conn<H: Handler>(
+async fn handle_conn<H: Handler, W: WsHandler>(
     stream: TcpStream,
     peer: SocketAddr,
     cfg: Arc<Config>,
     handler: H,
+    ws: Option<W>,
     acceptor: Option<TlsAcceptor>,
 ) -> io::Result<()> {
     let _ = stream.set_nodelay(true);
@@ -120,11 +154,11 @@ async fn handle_conn<H: Handler>(
         if cfg.http2 && alpn.as_deref() == Some(b"h2") {
             return run_h2(tls, handler, &cfg, scheme).await;
         }
-        return http1::run(tls, handler, book_cfg(&cfg), scheme, Some(peer), &[]).await;
+        return http1::run(tls, handler, ws, book_cfg(&cfg), scheme, Some(peer), &[]).await;
     }
     // Plaintext: sniff the HTTP/2 preface when HTTP/2 is enabled.
     if !cfg.http2 {
-        return http1::run(stream, handler, book_cfg(&cfg), "http", Some(peer), &[]).await;
+        return http1::run(stream, handler, ws, book_cfg(&cfg), "http", Some(peer), &[]).await;
     }
     let (mut stream, seed) = read_preface(stream, cfg.idle_ms).await?;
     match http1::classify_preface(&seed, true) {
@@ -132,7 +166,16 @@ async fn handle_conn<H: Handler>(
             run_h2_seeded(&mut stream, &seed, handler, &cfg, "http").await
         }
         Prelude::Http1 => {
-            http1::run(stream, handler, book_cfg(&cfg), "http", Some(peer), &seed).await
+            http1::run(
+                stream,
+                handler,
+                ws,
+                book_cfg(&cfg),
+                "http",
+                Some(peer),
+                &seed,
+            )
+            .await
         }
     }
 }
@@ -141,22 +184,26 @@ async fn read_preface(mut stream: TcpStream, idle_ms: u64) -> io::Result<(TcpStr
     // The HTTP/2 client preface is 24 bytes and itself contains newlines,
     // so a single 24-byte read is not enough to decide: h2spec 3.5.2 sends
     // "INVALID CONNECTION PREFACE\r\n\r\n" (30 bytes), and the first 24
-    // have no newline. Keep reading until we have 24 bytes, a complete
-    // non-preface line, EOF, or the idle timeout.
-    let mut buf = Vec::with_capacity(http1::PREFACE.len());
+    // have no newline, while an ordinary HTTP/1.1 request line is often
+    // longer than 24 bytes. Keep reading until we have the full preface,
+    // a complete first line, `SNIFF_LIMIT` bytes, EOF, or the idle
+    // timeout. Every byte read is passed on as the seed.
+    let mut buf = Vec::with_capacity(1024);
     let deadline = tokio::time::Instant::now() + Duration::from_millis(idle_ms.max(1));
     loop {
         let class = http1::classify_preface(&buf, true);
         let need_more = buf.is_empty()
             || (class == Prelude::H2c && buf.len() < http1::PREFACE.len())
-            || (class == Prelude::Http1
-                && buf.len() < http1::PREFACE.len()
-                && !buf.contains(&b'\n'));
+            || (class == Prelude::Http1 && buf.len() < http1::SNIFF_LIMIT && !buf.contains(&b'\n'));
         if !need_more {
             break;
         }
-        let mut tmp = [0u8; 24];
-        let n = tokio::time::timeout_at(deadline, stream.read(&mut tmp))
+        let mut tmp = [0u8; 4096];
+        // Never read past `SNIFF_LIMIT` + 1 bytes in total.
+        let cap = (http1::SNIFF_LIMIT + 1)
+            .saturating_sub(buf.len())
+            .min(tmp.len());
+        let n = tokio::time::timeout_at(deadline, stream.read(&mut tmp[..cap]))
             .await
             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "idle"))??;
         if n == 0 {

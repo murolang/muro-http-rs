@@ -67,9 +67,15 @@ async fn pipelined_requests_are_answered_in_order() {
     );
     let out = exchange(addr, req.as_bytes()).await;
     let s = String::from_utf8_lossy(&out);
-    let a = s.find("path=/a\n").unwrap_or_else(|| panic!("missing /a: {s:?}"));
-    let b = s.find("path=/b\n").unwrap_or_else(|| panic!("missing /b: {s:?}"));
-    let c = s.find("path=/c\n").unwrap_or_else(|| panic!("missing /c: {s:?}"));
+    let a = s
+        .find("path=/a\n")
+        .unwrap_or_else(|| panic!("missing /a: {s:?}"));
+    let b = s
+        .find("path=/b\n")
+        .unwrap_or_else(|| panic!("missing /b: {s:?}"));
+    let c = s
+        .find("path=/c\n")
+        .unwrap_or_else(|| panic!("missing /c: {s:?}"));
     assert!(a < b && b < c, "responses out of order: {s:?}");
     assert_eq!(
         s.matches("HTTP/1.1 200 OK").count(),

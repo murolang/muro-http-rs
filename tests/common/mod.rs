@@ -25,6 +25,16 @@ pub async fn spawn_server<H: Handler>(handler: H, http2: bool) -> (SocketAddr, J
     (addr, handle)
 }
 
+pub async fn spawn_server_cfg<H: Handler>(handler: H, cfg: Config) -> (SocketAddr, JoinHandle<()>) {
+    let listener = Listener::bind(&cfg).await.expect("bind");
+    let addr = listener.local_addr();
+    let handle = tokio::spawn(async move {
+        let _ = serve_with(listener, cfg, handler).await;
+    });
+    tokio::task::yield_now().await;
+    (addr, handle)
+}
+
 pub async fn spawn_tls<H: Handler>(
     handler: H,
 ) -> (SocketAddr, rcgen::CertifiedKey, JoinHandle<()>) {

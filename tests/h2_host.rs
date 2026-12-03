@@ -179,6 +179,51 @@ async fn h2c_rst_and_goaway_from_server_on_bad_preface() {
     assert_eq!(code, 1, "expected PROTOCOL_ERROR, got {code}: {fs:?}");
 }
 
+/// Send `bytes`, and return the error code of the GOAWAY the server
+/// answers with.
+async fn goaway_code(bytes: &[u8]) -> u32 {
+    let (addr, _h) = spawn_server(hello, true).await;
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    s.write_all(bytes).await.unwrap();
+    let mut out = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(2), async {
+        let mut tmp = [0u8; 4096];
+        loop {
+            let n = s.read(&mut tmp).await?;
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&tmp[..n]);
+            if frames(&out).iter().any(|(ty, _, _, _)| *ty == 7) {
+                break;
+            }
+        }
+        Ok::<_, std::io::Error>(())
+    })
+    .await;
+    let fs = frames(&out);
+    let go = fs
+        .iter()
+        .find(|(ty, _, _, _)| *ty == 7)
+        .unwrap_or_else(|| panic!("expected GOAWAY for {bytes:?}, got {fs:?} / {out:?}"));
+    u32::from_be_bytes(go.3[4..8].try_into().unwrap())
+}
+
+#[tokio::test]
+async fn corrupted_h2_prefaces_get_goaway_not_http11() {
+    // The first line names HTTP/2.0, so it is not an HTTP/1.x request.
+    for bytes in [
+        &b"PRI * HTTP/2.0\r\n\r\nXX\r\n\r\n"[..],
+        b"PRI * HTTP/2.0\r\n\r\nSM\r\n\rX\r\n\r\n",
+        b"PRI * HTTP/2.0\r\n\r\nSX\r\n\r\n",
+        b"PRI * HTTP/2.0\r\nHost: t\r\n\r\n",
+        b"GET / HTTP/2.0\r\nHost: t\r\n\r\n",
+        b"GET /\r\nHost: t\r\n\r\n",
+    ] {
+        assert_eq!(goaway_code(bytes).await, 1, "{bytes:?}");
+    }
+}
+
 #[tokio::test]
 async fn h2c_data_after_client_rst_is_stream_closed() {
     let (addr, _h) = spawn_server(hello, true).await;
