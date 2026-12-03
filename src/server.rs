@@ -138,12 +138,32 @@ async fn handle_conn<H: Handler>(
 }
 
 async fn read_preface(mut stream: TcpStream, idle_ms: u64) -> io::Result<(TcpStream, Vec<u8>)> {
-    let mut buf = vec![0u8; 24];
-    let idle = Duration::from_millis(idle_ms.max(1));
-    let n = tokio::time::timeout(idle, stream.read(&mut buf))
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "idle"))??;
-    buf.truncate(n);
+    // The HTTP/2 client preface is 24 bytes and itself contains newlines,
+    // so a single 24-byte read is not enough to decide: h2spec 3.5.2 sends
+    // "INVALID CONNECTION PREFACE\r\n\r\n" (30 bytes), and the first 24
+    // have no newline. Keep reading until we have 24 bytes, a complete
+    // non-preface line, EOF, or the idle timeout.
+    let mut buf = Vec::with_capacity(http1::PREFACE.len());
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(idle_ms.max(1));
+    loop {
+        let class = http1::classify_preface(&buf, true);
+        let need_more = buf.is_empty()
+            || (class == Prelude::H2c && buf.len() < http1::PREFACE.len())
+            || (class == Prelude::Http1
+                && buf.len() < http1::PREFACE.len()
+                && !buf.contains(&b'\n'));
+        if !need_more {
+            break;
+        }
+        let mut tmp = [0u8; 24];
+        let n = tokio::time::timeout_at(deadline, stream.read(&mut tmp))
+            .await
+            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "idle"))??;
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&tmp[..n]);
+    }
     Ok((stream, buf))
 }
 
@@ -166,19 +186,16 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     H: Handler,
 {
-    use tokio::io::AsyncWriteExt;
     let Some(mut conn) = H2Conn::new(handler, cfg.max_body, cfg.max_streams, scheme) else {
         return Err(io::Error::other("invalid HTTP/2 configuration"));
     };
     if !seed.is_empty() {
         let _ = conn.input(seed);
         let out = conn.take_out();
-        if !out.is_empty() {
-            io.write_all(&out).await?;
-        }
         if conn.is_closing() {
-            return Ok(());
+            return finish_h2(io, &out, true).await;
         }
+        flush_h2(io, &out).await?;
     }
     let idle = Duration::from_millis(cfg.idle_ms.max(1));
     let mut tmp = [0u8; 16 * 1024];
@@ -188,32 +205,58 @@ where
             Ok(Ok(0)) => {
                 conn.peer_closed();
                 let out = conn.take_out();
-                if !out.is_empty() {
-                    let _ = io.write_all(&out).await;
-                }
-                return Ok(());
+                return finish_h2(io, &out, true).await;
             }
             Ok(Ok(n)) => {
                 let closing = conn.input(&tmp[..n]).is_err();
                 let out = conn.take_out();
-                if !out.is_empty() {
-                    io.write_all(&out).await?;
-                }
                 if closing {
-                    return Ok(());
+                    return finish_h2(io, &out, true).await;
                 }
+                flush_h2(io, &out).await?;
             }
             Ok(Err(e)) => return Err(e),
             Err(_) => {
                 conn.idle();
                 let out = conn.take_out();
-                if !out.is_empty() {
-                    let _ = io.write_all(&out).await;
-                }
-                return Ok(());
+                return finish_h2(io, &out, true).await;
             }
         }
     }
+}
+
+async fn flush_h2<S: AsyncWrite + Unpin>(io: &mut S, out: &[u8]) -> io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    if !out.is_empty() {
+        io.write_all(out).await?;
+        io.flush().await?;
+    }
+    Ok(())
+}
+
+/// Write any pending frames (typically GOAWAY), flush, and shut the write
+/// side down. Drain leftover input so `close` sends FIN rather than RST
+/// when unread preface bytes remain in the socket (h2spec 3.5.2).
+async fn finish_h2<S>(io: &mut S, out: &[u8], close: bool) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    use tokio::io::AsyncWriteExt;
+    flush_h2(io, out).await?;
+    if close {
+        let _ = io.shutdown().await;
+        let mut junk = [0u8; 512];
+        let _ = tokio::time::timeout(Duration::from_millis(200), async {
+            loop {
+                match io.read(&mut junk).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+        })
+        .await;
+    }
+    Ok(())
 }
 
 fn book_cfg(cfg: &Config) -> BookCfg {

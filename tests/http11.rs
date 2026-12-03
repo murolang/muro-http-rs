@@ -54,6 +54,31 @@ async fn keep_alive_two_requests() {
 }
 
 #[tokio::test]
+async fn pipelined_requests_are_answered_in_order() {
+    let (addr, _h) = spawn_server(
+        |req: muro_http::Request| Response::text(200, format!("path={}\n", req.path)),
+        false,
+    )
+    .await;
+    let req = concat!(
+        "GET /a HTTP/1.1\r\nHost: t\r\n\r\n",
+        "GET /b HTTP/1.1\r\nHost: t\r\n\r\n",
+        "GET /c HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n",
+    );
+    let out = exchange(addr, req.as_bytes()).await;
+    let s = String::from_utf8_lossy(&out);
+    let a = s.find("path=/a\n").unwrap_or_else(|| panic!("missing /a: {s:?}"));
+    let b = s.find("path=/b\n").unwrap_or_else(|| panic!("missing /b: {s:?}"));
+    let c = s.find("path=/c\n").unwrap_or_else(|| panic!("missing /c: {s:?}"));
+    assert!(a < b && b < c, "responses out of order: {s:?}");
+    assert_eq!(
+        s.matches("HTTP/1.1 200 OK").count(),
+        3,
+        "expected three responses: {s:?}"
+    );
+}
+
+#[tokio::test]
 async fn http10_closes() {
     let (addr, _h) = spawn_server(hello, false).await;
     let out = exchange(addr, b"GET / HTTP/1.0\r\n\r\n").await;

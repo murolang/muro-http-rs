@@ -42,6 +42,9 @@ struct Stream {
     responded: bool,
     discard: bool,
     rst_sent: bool,
+    /// Peer sent RST_STREAM; further DATA/HEADERS are STREAM_CLOSED
+    /// (RFC 9113 5.1) and must not produce a stream WINDOW_UPDATE.
+    rst_recv: bool,
     block_drop: bool,
     len_fault: bool,
     has_len: u64,
@@ -73,6 +76,7 @@ impl Stream {
             responded: false,
             discard: false,
             rst_sent: false,
+            rst_recv: false,
             block_drop: false,
             len_fault: false,
             has_len: 0,
@@ -464,7 +468,7 @@ impl<H: Handler> Connection<H> {
                 return Err(());
             }
             if let Some(i) = self.find_stream(sid) {
-                self.streams[i].rst_sent = true;
+                self.streams[i].rst_recv = true;
                 self.streams[i].resp_ready = false;
             }
             Ok(())
@@ -720,8 +724,24 @@ impl<H: Handler> Connection<H> {
         if let Some(i) = self.find_stream(sid) {
             self.streams[i].recv_win = h2sem::acctStream(a);
         }
+        // DATA after a received RST_STREAM is a stream error of type
+        // STREAM_CLOSED (RFC 9113 5.1 / h2spec 5.1.8). Count the frame
+        // against the connection window, but do not emit a stream
+        // WINDOW_UPDATE, and answer with RST_STREAM.
+        let closed_after_rst = self.find_stream(sid).is_some_and(|i| {
+            self.streams[i].rst_recv || self.streams[i].st == StreamState::ssClosed
+        });
         if flen != 0 && self.send_wu_conn(flen).is_err() {
             return Err(());
+        }
+        if closed_after_rst {
+            let code = err_word(ErrCode::streamClosed);
+            if let Some(i) = self.find_stream(sid) {
+                self.stream_rst(i, code);
+            } else {
+                self.emit_rst(sid, code);
+            }
+            return Ok(());
         }
         if let Some(i) = self.find_stream(sid)
             && flen != 0

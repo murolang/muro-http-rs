@@ -149,8 +149,11 @@ async fn h2c_post_body() {
 async fn h2c_rst_and_goaway_from_server_on_bad_preface() {
     let (addr, _h) = spawn_server(hello, true).await;
     let mut s = TcpStream::connect(addr).await.unwrap();
-    // Invalid preface on an HTTP/2-enabled port.
-    s.write_all(b"HELLO THERE, NOT HTTP\r\n\r\n").await.unwrap();
+    // h2spec 3.5.2 payload is 30 bytes; a single 24-byte sniff must not
+    // misclassify it as a slow HTTP/1.1 request line.
+    s.write_all(b"INVALID CONNECTION PREFACE\r\n\r\n")
+        .await
+        .unwrap();
     let mut out = Vec::new();
     let _ = tokio::time::timeout(Duration::from_secs(2), async {
         let mut tmp = [0u8; 4096];
@@ -168,10 +171,64 @@ async fn h2c_rst_and_goaway_from_server_on_bad_preface() {
     })
     .await;
     let fs = frames(&out);
+    let go = fs.iter().find(|(ty, _, _, _)| *ty == 7);
+    assert!(go.is_some(), "expected GOAWAY PROTOCOL_ERROR: {fs:?}");
+    let payload = go.unwrap().3;
+    assert!(payload.len() >= 8, "short GOAWAY {payload:?}");
+    let code = u32::from_be_bytes(payload[4..8].try_into().unwrap());
+    assert_eq!(code, 1, "expected PROTOCOL_ERROR, got {code}: {fs:?}");
+}
+
+#[tokio::test]
+async fn h2c_data_after_client_rst_is_stream_closed() {
+    let (addr, _h) = spawn_server(hello, true).await;
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    let mut req = preface();
+    req.extend_from_slice(&h2_frame(1, 0x04, 1, &simple_get_block()));
+    req.extend_from_slice(&h2_frame(3, 0, 1, &8u32.to_be_bytes()));
+    req.extend_from_slice(&h2_frame(0, 0x01, 1, b"test"));
+    s.write_all(&req).await.unwrap();
+    let mut out = Vec::new();
+    let _ = tokio::time::timeout(Duration::from_secs(2), async {
+        let mut tmp = [0u8; 4096];
+        loop {
+            let n = s.read(&mut tmp).await?;
+            if n == 0 {
+                break;
+            }
+            out.extend_from_slice(&tmp[..n]);
+            let fs = frames(&out);
+            if fs
+                .iter()
+                .any(|(ty, _, sid, p)| stream_closed_on(ty, sid, p))
+            {
+                break;
+            }
+        }
+        Ok::<_, std::io::Error>(())
+    })
+    .await;
+    let fs = frames(&out);
     assert!(
-        fs.iter().any(|(ty, _, _, _)| *ty == 7),
-        "expected GOAWAY: {fs:?}"
+        !fs.iter().any(|(ty, _, sid, _)| *ty == 8 && *sid == 1),
+        "must not send stream WINDOW_UPDATE after RST_STREAM: {fs:?}"
     );
+    assert!(
+        fs.iter()
+            .any(|(ty, _, sid, p)| stream_closed_on(ty, sid, p)),
+        "expected STREAM_CLOSED RST_STREAM or GOAWAY: {fs:?}"
+    );
+}
+
+fn stream_closed_on(ty: &u8, sid: &u32, p: &&[u8]) -> bool {
+    const STREAM_CLOSED: u32 = 5;
+    if *ty == 3 && *sid == 1 && p.len() >= 4 {
+        return u32::from_be_bytes(p[..4].try_into().unwrap()) == STREAM_CLOSED;
+    }
+    if *ty == 7 && p.len() >= 8 {
+        return u32::from_be_bytes(p[4..8].try_into().unwrap()) == STREAM_CLOSED;
+    }
+    false
 }
 
 #[tokio::test]

@@ -16,7 +16,7 @@ use crate::handler::{Handler, Header, Request, Response, drop_hop_header};
 use crate::muro_rt::muro__slice_of;
 use crate::protocol::render;
 
-const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+pub(crate) const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prelude {
@@ -52,7 +52,11 @@ fn http1_line(buf: &[u8]) -> bool {
             }
             line.ends_with(b"HTTP/1.1") || line.ends_with(b"HTTP/1.0")
         }
-        None => true,
+        // A short buffer with no newline might still be a slow HTTP/1.1
+        // request line. Once we have a full preface-sized buffer that is
+        // not the HTTP/2 preface and not a request line, it is invalid
+        // (RFC 9113 3.4).
+        None => buf.len() < PREFACE.len(),
     }
 }
 
