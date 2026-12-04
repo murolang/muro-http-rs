@@ -419,8 +419,32 @@ pub fn muro__slice_sub(s: muro__slice, off: u64, len: u64) -> muro__slice {
     }
 }
 
-pub fn muro__slice_eq(a: muro__slice, b: muro__slice) -> bool {
-    a.as_bytes() == b.as_bytes()
+// Equality, indexing, and narrowing read a borrowed view, so they
+// take no share of a buffer.
+pub fn muro__slice_eq(a: &[u8], b: &[u8]) -> bool {
+    a == b
+}
+
+pub fn muro__bytes_sub(s: &[u8], off: u64, len: u64) -> &[u8] {
+    if off > s.len() as u64 || len > (s.len() as u64) - off {
+        &[]
+    } else {
+        &s[off as usize..(off + len) as usize]
+    }
+}
+
+pub fn muro__bytes_until(s: &[u8], b: u8) -> &[u8] {
+    match s.iter().position(|&c| c == b) {
+        ::std::option::Option::Some(i) => &s[..i],
+        ::std::option::Option::None => s,
+    }
+}
+
+pub fn muro__bytes_after(s: &[u8], b: u8) -> &[u8] {
+    match s.iter().position(|&c| c == b) {
+        ::std::option::Option::Some(i) => &s[i + 1..],
+        ::std::option::Option::None => &[],
+    }
 }
 
 pub fn muro__bytes_cat(a: muro__slice, b: muro__slice) -> muro__slice {
@@ -469,11 +493,11 @@ pub fn muro__bytes_fresh(a: &[u8], b: &[u8], n: usize) -> muro__slice {
     }
 }
 
-pub fn muro__slice_get(s: muro__slice, i: u64) -> ::std::option::Option<u8> {
-    if i >= s.n as u64 {
+pub fn muro__slice_get(s: &[u8], i: u64) -> ::std::option::Option<u8> {
+    if i >= s.len() as u64 {
         ::std::option::Option::None
     } else {
-        ::std::option::Option::Some(s.as_bytes()[i as usize])
+        ::std::option::Option::Some(s[i as usize])
     }
 }
 
@@ -602,8 +626,8 @@ pub fn muro__str_of(s: &str) -> muro__str {
     }
 }
 
-pub fn muro__str_eq(a: muro__str, b: muro__str) -> bool {
-    a.as_str() == b.as_str()
+pub fn muro__str_eq(a: &str, b: &str) -> bool {
+    a == b
 }
 
 pub fn muro__str_cat(a: muro__str, b: muro__str) -> muro__str {
@@ -621,8 +645,8 @@ pub fn muro__str_cat(a: muro__str, b: muro__str) -> muro__str {
 }
 
 // Counts Unicode scalars. A `muro__str` holds a `str`, so it is well-formed UTF-8.
-pub fn muro__str_len(s: muro__str) -> muro__Nat {
-    muro__from_u64(s.as_str().chars().count() as u64)
+pub fn muro__str_len(s: &str) -> muro__Nat {
+    muro__from_u64(s.chars().count() as u64)
 }
 pub fn muro__str_bytes(s: muro__str) -> muro__slice {
     match s.buf {

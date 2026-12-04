@@ -31,6 +31,7 @@ pub mod server;
 pub mod tls;
 pub mod ws;
 
+pub use h2::connection::{DEFAULT_STREAMS, MAX_STREAMS};
 pub use handler::{Handler, Header, Request, Response};
 pub use server::{Config, Listener, TlsConfig, serve, serve_with, serve_ws, serve_ws_with};
 pub use tls::ServerTls;

@@ -71,21 +71,33 @@ pub fn rtOr(a: u64, b: u64) -> u64 {
 }
 
 pub fn rtByteAt(s: muro__slice, i: u64) -> u8 {
-    match (muro__slice_get(s, i)) {
+    muro__ref_rtByteAt(&s, i)
+}
+
+fn muro__ref_rtByteAt(s: &muro__slice, i: u64) -> u8 {
+    match (muro__slice_get(s.as_bytes(), i)) {
         ::std::option::Option::Some(b) => b,
         ::std::option::Option::None => 0u8,
     }
 }
 
 pub fn rtSpanEq(s: muro__slice, w: muro__slice) -> u64 {
-    match (muro__slice_eq(s, w)) {
+    muro__ref_rtSpanEq(&s, &w)
+}
+
+fn muro__ref_rtSpanEq(s: &muro__slice, w: &muro__slice) -> u64 {
+    match (muro__slice_eq(s.as_bytes(), w.as_bytes())) {
         true => 1u64,
         false => 0u64,
     }
 }
 
 pub fn rtByteIndex(s: muro__slice, rest: muro__slice) -> u64 {
-    (s.len() as u64).wrapping_sub((rest.len() as u64).wrapping_add(1u64))
+    muro__ref_rtByteIndex(&s, &rest)
+}
+
+fn muro__ref_rtByteIndex(s: &muro__slice, rest: &muro__slice) -> u64 {
+    (s.as_bytes().len() as u64).wrapping_sub((rest.as_bytes().len() as u64).wrapping_add(1u64))
 }
 
 pub fn rtLower(b: u8) -> u8 {
@@ -96,8 +108,16 @@ pub fn rtLower(b: u8) -> u8 {
 }
 
 pub fn rtNameStep(s: muro__slice, w: muro__slice, b: u8, r: muro__slice, acc: u64) -> u64 {
+    muro__ref_rtNameStep(&s, &w, b, &r, acc)
+}
+
+fn muro__ref_rtNameStep(s: &muro__slice, w: &muro__slice, b: u8, r: &muro__slice, acc: u64) -> u64 {
     match (rtU64nil(acc) == 1u64) {
-        true => match (rtU8eq(rtLower(b), rtLower(rtByteAt(w, rtByteIndex(s, r)))) == 1u64) {
+        true => match (rtU8eq(
+            rtLower(b),
+            rtLower(muro__ref_rtByteAt(w, muro__ref_rtByteIndex(s, r))),
+        ) == 1u64)
+        {
             true => 0u64,
             false => 1u64,
         },
@@ -111,24 +131,17 @@ pub fn rtNameFold(s: muro__slice, w: muro__slice) -> u64 {
     let mut muro__s = 0u64;
     let mut muro__s_1 = s.clone();
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_0(
-            muro__c.clone(),
-            muro__c_5.clone(),
-            muro__s_2,
-            muro__s_3,
-            muro__s,
-        );
+        muro__s = muro__step_0(&muro__c, &muro__c_5, muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_0(s: muro__slice, w: muro__slice, b: u8, r: muro__slice, acc: u64) -> u64 {
-    rtNameStep(s, w, b, r, acc)
+fn muro__step_0(s: &muro__slice, w: &muro__slice, b: u8, r: &muro__slice, acc: u64) -> u64 {
+    muro__ref_rtNameStep(s, w, b, r, acc)
 }
 
 pub fn rtNameEq(s: muro__slice, w: muro__slice) -> u64 {
-    match (rtU64eq((s.clone().len() as u64), (w.clone().len() as u64)) == 1u64) {
+    match (rtU64eq((s.as_bytes().len() as u64), (w.as_bytes().len() as u64)) == 1u64) {
         true => rtU64nil(rtNameFold(s.clone(), w.clone())),
         false => 0u64,
     }
@@ -142,14 +155,18 @@ pub fn rtPostsRest(path: muro__slice) -> muro__slice {
     muro__slice_sub(
         path.clone(),
         7u64,
-        (path.clone().len() as u64).wrapping_sub(7u64),
+        (path.as_bytes().len() as u64).wrapping_sub(7u64),
     )
 }
 
 pub fn rtSlashStep(s: muro__slice, b: u8, r: muro__slice, acc: u64) -> u64 {
-    match (rtU64eq(acc, (s.clone().len() as u64)) == 1u64) {
+    muro__ref_rtSlashStep(&s, b, &r, acc)
+}
+
+fn muro__ref_rtSlashStep(s: &muro__slice, b: u8, r: &muro__slice, acc: u64) -> u64 {
+    match (rtU64eq(acc, (s.as_bytes().len() as u64)) == 1u64) {
         true => match (rtU8eq(b, 47u8) == 1u64) {
-            true => rtByteIndex(s.clone(), r),
+            true => muro__ref_rtByteIndex(s, r),
             false => acc,
         },
         false => acc,
@@ -158,17 +175,16 @@ pub fn rtSlashStep(s: muro__slice, b: u8, r: muro__slice, acc: u64) -> u64 {
 
 pub fn rtSlashAt(s: muro__slice) -> u64 {
     let muro__c = s.clone();
-    let mut muro__s = (s.clone().len() as u64);
+    let mut muro__s = (s.as_bytes().len() as u64);
     let mut muro__s_1 = s.clone();
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_1(muro__c.clone(), muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_1(&muro__c, muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_1(s: muro__slice, b: u8, r: muro__slice, acc: u64) -> u64 {
-    rtSlashStep(s, b, r, acc)
+fn muro__step_1(s: &muro__slice, b: u8, r: &muro__slice, acc: u64) -> u64 {
+    muro__ref_rtSlashStep(s, b, r, acc)
 }
 
 pub fn rtIdSlice(path: muro__slice) -> muro__slice {
@@ -182,21 +198,28 @@ pub fn rtLikeRest(path: muro__slice) -> muro__slice {
     muro__slice_sub(
         shzus304.clone(),
         shzus303,
-        (shzus304.clone().len() as u64).wrapping_sub(shzus303),
+        (shzus304.as_bytes().len() as u64).wrapping_sub(shzus303),
     )
 }
 
 pub fn rtNoSlash(s: muro__slice) -> u64 {
-    rtU64eq(rtSlashAt(s.clone()), (s.clone().len() as u64))
+    rtU64eq(rtSlashAt(s.clone()), (s.as_bytes().len() as u64))
 }
 
 pub fn rtLexStep(s: muro__slice, b: u8, r: muro__slice, acc: u64) -> u64 {
+    muro__ref_rtLexStep(&s, b, &r, acc)
+}
+
+fn muro__ref_rtLexStep(s: &muro__slice, b: u8, r: &muro__slice, acc: u64) -> u64 {
     match (rtU64eq(acc, 0u64) == 1u64) {
         true => {
             let muro__lit: &'static [u8] = &[
                 57, 50, 50, 51, 51, 55, 50, 48, 51, 54, 56, 53, 52, 55, 55, 53, 56, 48, 55,
             ];
-            let shzus302 = rtByteAt(muro__slice_static(muro__lit), rtByteIndex(s, r));
+            let shzus302 = muro__ref_rtByteAt(
+                &(muro__slice_static(muro__lit)),
+                muro__ref_rtByteIndex(s, r),
+            );
             match (rtU8eq(b, shzus302) == 1u64) {
                 true => 0u64,
                 false => match (rtU8lt(b, shzus302) == 1u64) {
@@ -214,14 +237,13 @@ pub fn rtLexFold(s: muro__slice) -> u64 {
     let mut muro__s = 0u64;
     let mut muro__s_1 = s.clone();
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_2(muro__c.clone(), muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_2(&muro__c, muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_2(s: muro__slice, b: u8, r: muro__slice, acc: u64) -> u64 {
-    rtLexStep(s, b, r, acc)
+fn muro__step_2(s: &muro__slice, b: u8, r: &muro__slice, acc: u64) -> u64 {
+    muro__ref_rtLexStep(s, b, r, acc)
 }
 
 pub fn rtLexLe(s: muro__slice) -> u64 {
@@ -229,9 +251,9 @@ pub fn rtLexLe(s: muro__slice) -> u64 {
 }
 
 pub fn rtFitsInt(s: muro__slice) -> u64 {
-    match (rtU64lt((s.clone().len() as u64), 19u64) == 1u64) {
+    match (rtU64lt((s.as_bytes().len() as u64), 19u64) == 1u64) {
         true => 1u64,
-        false => match (rtU64eq((s.clone().len() as u64), 19u64) == 1u64) {
+        false => match (rtU64eq((s.as_bytes().len() as u64), 19u64) == 1u64) {
             true => rtLexLe(s.clone()),
             false => 0u64,
         },
@@ -239,36 +261,39 @@ pub fn rtFitsInt(s: muro__slice) -> u64 {
 }
 
 pub fn rtAllDigits(s: muro__slice) -> u64 {
-    match (rtU64eq((s.clone().len() as u64), 0u64) == 1u64) {
+    match (rtU64eq((s.as_bytes().len() as u64), 0u64) == 1u64) {
         true => 0u64,
         false => {
             let mut muro__s = 1u64;
             let mut muro__s_1 = s.clone();
             while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-                let muro__s_3 = muro__s_1.clone();
-                muro__s = muro__step_3(muro__s_2, muro__s_3, muro__s);
+                muro__s = muro__step_3(muro__s_2, &muro__s_1, muro__s);
             }
             muro__s
         }
     }
 }
 
-fn muro__step_3(b: u8, zur: muro__slice, acc: u64) -> u64 {
+fn muro__step_3(b: u8, zur: &muro__slice, acc: u64) -> u64 {
     rtAnd(acc, rtIsDigit(b))
 }
 
 pub fn rtLeadingOk(s: muro__slice) -> u64 {
-    let shzus301 = rtByteAt(s, 0u64);
+    muro__ref_rtLeadingOk(&s)
+}
+
+fn muro__ref_rtLeadingOk(s: &muro__slice) -> u64 {
+    let shzus301 = muro__ref_rtByteAt(s, 0u64);
     rtAnd(rtIsDigit(shzus301), rtU8lt(48u8, shzus301))
 }
 
 pub fn rtIdOk(s: muro__slice) -> u64 {
     rtAnd(
-        rtNot(rtU64lt(19u64, (s.clone().len() as u64))),
+        rtNot(rtU64lt(19u64, (s.as_bytes().len() as u64))),
         rtAnd(
-            rtNot(rtU64eq((s.clone().len() as u64), 0u64)),
+            rtNot(rtU64eq((s.as_bytes().len() as u64), 0u64)),
             rtAnd(
-                rtLeadingOk(s.clone()),
+                muro__ref_rtLeadingOk(&s),
                 rtAnd(rtAllDigits(s.clone()), rtFitsInt(s.clone())),
             ),
         ),
@@ -279,13 +304,12 @@ pub fn rtIdNum(s: muro__slice) -> i64 {
     let mut muro__s = 0i64;
     let mut muro__s_1 = s;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_4(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_4(muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_4(b: u8, zur: muro__slice, v: i64) -> i64 {
+fn muro__step_4(b: u8, zur: &muro__slice, v: i64) -> i64 {
     v.wrapping_mul(10i64)
         .wrapping_add(((b.wrapping_sub(48u8) as u64) as i64))
 }
@@ -297,13 +321,13 @@ pub fn rtPostShape(path: muro__slice) -> u64 {
         false => {
             let shzus307 = rtSlashAt(shzus306.clone());
             let muro__lit: &'static [u8] = &[47, 108, 105, 107, 101];
-            match (rtSpanEq(
-                muro__slice_sub(
+            match (muro__ref_rtSpanEq(
+                &(muro__slice_sub(
                     shzus306.clone(),
                     shzus307,
-                    (shzus306.clone().len() as u64).wrapping_sub(shzus307),
-                ),
-                muro__slice_static(muro__lit),
+                    (shzus306.as_bytes().len() as u64).wrapping_sub(shzus307),
+                )),
+                &(muro__slice_static(muro__lit)),
             ) == 1u64)
             {
                 true => 4u64,
@@ -314,12 +338,16 @@ pub fn rtPostShape(path: muro__slice) -> u64 {
 }
 
 pub fn routeVerb(method: muro__slice) -> u64 {
+    muro__ref_routeVerb(&method)
+}
+
+fn muro__ref_routeVerb(method: &muro__slice) -> u64 {
     let muro__lit: &'static [u8] = &[71, 69, 84];
-    match (rtSpanEq(method.clone(), muro__slice_static(muro__lit)) == 1u64) {
+    match (muro__ref_rtSpanEq(method, &(muro__slice_static(muro__lit))) == 1u64) {
         true => 0u64,
         false => {
             let muro__lit_1: &'static [u8] = &[80, 79, 83, 84];
-            match (rtSpanEq(method.clone(), muro__slice_static(muro__lit_1)) == 1u64) {
+            match (muro__ref_rtSpanEq(method, &(muro__slice_static(muro__lit_1))) == 1u64) {
                 true => 1u64,
                 false => 2u64,
             }
@@ -329,20 +357,20 @@ pub fn routeVerb(method: muro__slice) -> u64 {
 
 pub fn routePath(path: muro__slice) -> u64 {
     let muro__lit: &'static [u8] = &[47, 104, 101, 97, 108, 116, 104];
-    match (rtSpanEq(path.clone(), muro__slice_static(muro__lit)) == 1u64) {
+    match (muro__ref_rtSpanEq(&path, &(muro__slice_static(muro__lit))) == 1u64) {
         true => 0u64,
         false => {
             let muro__lit_1: &'static [u8] = &[47, 102, 101, 101, 100];
-            match (rtSpanEq(path.clone(), muro__slice_static(muro__lit_1)) == 1u64) {
+            match (muro__ref_rtSpanEq(&path, &(muro__slice_static(muro__lit_1))) == 1u64) {
                 true => 1u64,
                 false => {
                     let muro__lit_2: &'static [u8] = &[47, 112, 111, 115, 116, 115];
-                    match (rtSpanEq(path.clone(), muro__slice_static(muro__lit_2)) == 1u64) {
+                    match (muro__ref_rtSpanEq(&path, &(muro__slice_static(muro__lit_2))) == 1u64) {
                         true => 2u64,
                         false => {
                             let muro__lit_3: &'static [u8] = &[47, 112, 111, 115, 116, 115, 47];
                             match (rtAnd(
-                                rtU64lt(7u64, (path.clone().len() as u64)),
+                                rtU64lt(7u64, (path.as_bytes().len() as u64)),
                                 rtNameEq(
                                     muro__slice_sub(path.clone(), 0u64, 7u64),
                                     muro__slice_static(muro__lit_3),
@@ -357,14 +385,14 @@ pub fn routePath(path: muro__slice) -> u64 {
                                             let shzus309 = rtSlashAt(shzus308.clone());
                                             let muro__lit_6: &'static [u8] =
                                                 &[47, 108, 105, 107, 101];
-                                            match (rtSpanEq(
-                                                muro__slice_sub(
+                                            match (muro__ref_rtSpanEq(
+                                                &(muro__slice_sub(
                                                     shzus308.clone(),
                                                     shzus309,
-                                                    (shzus308.clone().len() as u64)
+                                                    (shzus308.as_bytes().len() as u64)
                                                         .wrapping_sub(shzus309),
-                                                ),
-                                                muro__slice_static(muro__lit_6),
+                                                )),
+                                                &(muro__slice_static(muro__lit_6)),
                                             ) == 1u64)
                                             {
                                                 true => 4u64,

@@ -305,7 +305,11 @@ pub fn wand(a: bool, b: bool) -> bool {
 }
 
 pub fn oct(s: muro__slice, i: u64) -> u64 {
-    match (muro__slice_get(s, i)) {
+    muro__ref_oct(&s, i)
+}
+
+fn muro__ref_oct(s: &muro__slice, i: u64) -> u64 {
+    match (muro__slice_get(s.as_bytes(), i)) {
         ::std::option::Option::Some(b) => (b as u64),
         ::std::option::Option::None => 0u64,
     }
@@ -540,11 +544,11 @@ pub fn pow2(k: u64) -> u64 {
 }
 
 pub fn window(s: muro__slice, start: u64, cap: u64) -> muro__slice {
-    match (start < (s.clone().len() as u64)) {
+    match (start < (s.as_bytes().len() as u64)) {
         true => muro__slice_sub(
             s.clone(),
             start,
-            minw((s.clone().len() as u64).wrapping_sub(start), cap),
+            minw((s.as_bytes().len() as u64).wrapping_sub(start), cap),
         ),
         false => muro__slice_sub(s.clone(), 0u64, 0u64),
     }
@@ -687,8 +691,7 @@ pub fn intFrom(s: muro__slice, off: u64, pm: u64, first: u64) -> IntRes {
                 let mut muro__s = ic(0u64, first, 1u64, 0u64);
                 let mut muro__s_1 = window(s, off.wrapping_add(1u64), intCont());
                 while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-                    let muro__s_3 = muro__s_1.clone();
-                    muro__s = muro__step_0(muro__s_2, muro__s_3, muro__s);
+                    muro__s = muro__step_0(muro__s_2, &muro__s_1, muro__s);
                 }
                 icDone(muro__s, off)
             }
@@ -696,15 +699,20 @@ pub fn intFrom(s: muro__slice, off: u64, pm: u64, first: u64) -> IntRes {
     }
 }
 
-fn muro__step_0(b: u8, zur: muro__slice, acc: Ic) -> Ic {
+fn muro__step_0(b: u8, zur: &muro__slice, acc: Ic) -> Ic {
     icStep(acc, b)
 }
 
 pub fn decodeInt(s: muro__slice, off: u64, n: u64) -> IntRes {
-    match (off < (s.clone().len() as u64)) {
+    match (off < (s.as_bytes().len() as u64)) {
         true => {
             let shzus9317 = prefixMax(n);
-            intFrom(s.clone(), off, shzus9317, (oct(s.clone(), off) & shzus9317))
+            intFrom(
+                s.clone(),
+                off,
+                shzus9317,
+                (muro__ref_oct(&s, off) & shzus9317),
+            )
         }
         false => intres(1u64, 0u64, off),
     }
@@ -1506,848 +1514,384 @@ pub fn staticValue(i: u64) -> muro__slice {
 }
 
 pub fn staticFull(name: muro__slice, value: muro__slice) -> u64 {
-    let muro__lit: &'static [u8] = &[58, 97, 117, 116, 104, 111, 114, 105, 116, 121];
-    match (wand(
-        muro__slice_eq(name.clone(), muro__slice_static(muro__lit)),
-        muro__slice_eq(value.clone(), muro__slice_empty()),
-    )) {
+    muro__ref_staticFull(&name, &value)
+}
+
+fn muro__ref_staticFull(name: &muro__slice, value: &muro__slice) -> u64 {
+    match ((wand(muro__slice_eq(name.as_bytes(), b":authority"), muro__slice_eq(value.as_bytes(), b"")))) {
         true => 1u64,
-        false => {
-            let muro__lit_1: &'static [u8] = &[58, 109, 101, 116, 104, 111, 100];
-            let muro__lit_2: &'static [u8] = &[71, 69, 84];
-            match (wand(
-                muro__slice_eq(name.clone(), muro__slice_static(muro__lit_1)),
-                muro__slice_eq(value.clone(), muro__slice_static(muro__lit_2)),
-            )) {
-                true => 2u64,
-                false => {
-                    let muro__lit_3: &'static [u8] = &[58, 109, 101, 116, 104, 111, 100];
-                    let muro__lit_4: &'static [u8] = &[80, 79, 83, 84];
-                    match (wand(
-                        muro__slice_eq(name.clone(), muro__slice_static(muro__lit_3)),
-                        muro__slice_eq(value.clone(), muro__slice_static(muro__lit_4)),
-                    )) {
-                        true => 3u64,
-                        false => {
-                            let muro__lit_5: &'static [u8] = &[58, 112, 97, 116, 104];
-                            let muro__lit_6: &'static [u8] = &[47];
-                            match (wand(
-                                muro__slice_eq(name.clone(), muro__slice_static(muro__lit_5)),
-                                muro__slice_eq(value.clone(), muro__slice_static(muro__lit_6)),
-                            )) {
-                                true => 4u64,
-                                false => {
-                                    let muro__lit_7: &'static [u8] = &[58, 112, 97, 116, 104];
-                                    let muro__lit_8: &'static [u8] =
-                                        &[47, 105, 110, 100, 101, 120, 46, 104, 116, 109, 108];
-                                    match (wand(
-                                        muro__slice_eq(
-                                            name.clone(),
-                                            muro__slice_static(muro__lit_7),
-                                        ),
-                                        muro__slice_eq(
-                                            value.clone(),
-                                            muro__slice_static(muro__lit_8),
-                                        ),
-                                    )) {
-                                        true => 5u64,
-                                        false => {
-                                            let muro__lit_9: &'static [u8] =
-                                                &[58, 115, 99, 104, 101, 109, 101];
-                                            let muro__lit_10: &'static [u8] = &[104, 116, 116, 112];
-                                            match (wand(
-                                                muro__slice_eq(
-                                                    name.clone(),
-                                                    muro__slice_static(muro__lit_9),
-                                                ),
-                                                muro__slice_eq(
-                                                    value.clone(),
-                                                    muro__slice_static(muro__lit_10),
-                                                ),
-                                            )) {
-                                                true => 6u64,
-                                                false => {
-                                                    let muro__lit_11: &'static [u8] =
-                                                        &[58, 115, 99, 104, 101, 109, 101];
-                                                    let muro__lit_12: &'static [u8] =
-                                                        &[104, 116, 116, 112, 115];
-                                                    match (wand(
-                                                        muro__slice_eq(
-                                                            name.clone(),
-                                                            muro__slice_static(muro__lit_11),
-                                                        ),
-                                                        muro__slice_eq(
-                                                            value.clone(),
-                                                            muro__slice_static(muro__lit_12),
-                                                        ),
-                                                    )) {
-                                                        true => 7u64,
-                                                        false => {
-                                                            let muro__lit_13: &'static [u8] =
-                                                                &[58, 115, 116, 97, 116, 117, 115];
-                                                            let muro__lit_14: &'static [u8] =
-                                                                &[50, 48, 48];
-                                                            match (wand(
-                                                                muro__slice_eq(
-                                                                    name.clone(),
-                                                                    muro__slice_static(
-                                                                        muro__lit_13,
-                                                                    ),
-                                                                ),
-                                                                muro__slice_eq(
-                                                                    value.clone(),
-                                                                    muro__slice_static(
-                                                                        muro__lit_14,
-                                                                    ),
-                                                                ),
-                                                            )) {
-                                                                true => 8u64,
-                                                                false => {
-                                                                    let muro__lit_15: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                    let muro__lit_16: &'static [u8] = &[50, 48, 52];
-                                                                    match (wand(
-                                                                        muro__slice_eq(
-                                                                            name.clone(),
-                                                                            muro__slice_static(
-                                                                                muro__lit_15,
-                                                                            ),
-                                                                        ),
-                                                                        muro__slice_eq(
-                                                                            value.clone(),
-                                                                            muro__slice_static(
-                                                                                muro__lit_16,
-                                                                            ),
-                                                                        ),
-                                                                    )) {
-                                                                        true => 9u64,
-                                                                        false => {
-                                                                            let muro__lit_17: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                            let muro__lit_18: &'static [u8] = &[50, 48, 54];
-                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_17)), muro__slice_eq(value.clone(), muro__slice_static(muro__lit_18))))) {
-                                                                                true => 10u64,
-                                                                                false => {
-                                                                                    let muro__lit_19: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                                    let muro__lit_20: &'static [u8] = &[51, 48, 52];
-                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_19)), muro__slice_eq(value.clone(), muro__slice_static(muro__lit_20))))) {
-                                                                                        true => 11u64,
-                                                                                        false => {
-                                                                                            let muro__lit_21: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                                            let muro__lit_22: &'static [u8] = &[52, 48, 48];
-                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_21)), muro__slice_eq(value.clone(), muro__slice_static(muro__lit_22))))) {
-                                                                                                true => 12u64,
-                                                                                                false => {
-                                                                                                    let muro__lit_23: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                                                    let muro__lit_24: &'static [u8] = &[52, 48, 52];
-                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_23)), muro__slice_eq(value.clone(), muro__slice_static(muro__lit_24))))) {
-                                                                                                        true => 13u64,
-                                                                                                        false => {
-                                                                                                            let muro__lit_25: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                                                            let muro__lit_26: &'static [u8] = &[53, 48, 48];
-                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_25)), muro__slice_eq(value.clone(), muro__slice_static(muro__lit_26))))) {
-                                                                                                                true => 14u64,
-                                                                                                                false => {
-                                                                                                                    let muro__lit_27: &'static [u8] = &[97, 99, 99, 101, 112, 116, 45, 99, 104, 97, 114, 115, 101, 116];
-                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_27)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                        true => 15u64,
-                                                                                                                        false => {
-                                                                                                                            let muro__lit_28: &'static [u8] = &[97, 99, 99, 101, 112, 116, 45, 101, 110, 99, 111, 100, 105, 110, 103];
-                                                                                                                            let muro__lit_29: &'static [u8] = &[103, 122, 105, 112, 44, 32, 100, 101, 102, 108, 97, 116, 101];
-                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_28)), muro__slice_eq(value.clone(), muro__slice_static(muro__lit_29))))) {
-                                                                                                                                true => 16u64,
-                                                                                                                                false => {
-                                                                                                                                    let muro__lit_30: &'static [u8] = &[97, 99, 99, 101, 112, 116, 45, 108, 97, 110, 103, 117, 97, 103, 101];
-                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_30)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                        true => 17u64,
-                                                                                                                                        false => {
-                                                                                                                                            let muro__lit_31: &'static [u8] = &[97, 99, 99, 101, 112, 116, 45, 114, 97, 110, 103, 101, 115];
-                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_31)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                true => 18u64,
-                                                                                                                                                false => {
-                                                                                                                                                    let muro__lit_32: &'static [u8] = &[97, 99, 99, 101, 112, 116];
-                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_32)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                        true => 19u64,
-                                                                                                                                                        false => {
-                                                                                                                                                            let muro__lit_33: &'static [u8] = &[97, 99, 99, 101, 115, 115, 45, 99, 111, 110, 116, 114, 111, 108, 45, 97, 108, 108, 111, 119, 45, 111, 114, 105, 103, 105, 110];
-                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_33)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                true => 20u64,
-                                                                                                                                                                false => {
-                                                                                                                                                                    let muro__lit_34: &'static [u8] = &[97, 103, 101];
-                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_34)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                        true => 21u64,
-                                                                                                                                                                        false => {
-                                                                                                                                                                            let muro__lit_35: &'static [u8] = &[97, 108, 108, 111, 119];
-                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_35)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                true => 22u64,
-                                                                                                                                                                                false => {
-                                                                                                                                                                                    let muro__lit_36: &'static [u8] = &[97, 117, 116, 104, 111, 114, 105, 122, 97, 116, 105, 111, 110];
-                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_36)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                        true => 23u64,
-                                                                                                                                                                                        false => {
-                                                                                                                                                                                            let muro__lit_37: &'static [u8] = &[99, 97, 99, 104, 101, 45, 99, 111, 110, 116, 114, 111, 108];
-                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_37)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                true => 24u64,
-                                                                                                                                                                                                false => {
-                                                                                                                                                                                                    let muro__lit_38: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 100, 105, 115, 112, 111, 115, 105, 116, 105, 111, 110];
-                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_38)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                        true => 25u64,
-                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                            let muro__lit_39: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 101, 110, 99, 111, 100, 105, 110, 103];
-                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_39)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                true => 26u64,
-                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                    let muro__lit_40: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 108, 97, 110, 103, 117, 97, 103, 101];
-                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_40)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                        true => 27u64,
-                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                            let muro__lit_41: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104];
-                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_41)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                true => 28u64,
-                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                    let muro__lit_42: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 108, 111, 99, 97, 116, 105, 111, 110];
-                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_42)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                        true => 29u64,
-                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                            let muro__lit_43: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 114, 97, 110, 103, 101];
-                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_43)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                true => 30u64,
-                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                    let muro__lit_44: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101];
-                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_44)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                        true => 31u64,
-                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                            let muro__lit_45: &'static [u8] = &[99, 111, 111, 107, 105, 101];
-                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_45)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                true => 32u64,
-                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                    let muro__lit_46: &'static [u8] = &[100, 97, 116, 101];
-                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_46)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                        true => 33u64,
-                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                            let muro__lit_47: &'static [u8] = &[101, 116, 97, 103];
-                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_47)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                true => 34u64,
-                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                    let muro__lit_48: &'static [u8] = &[101, 120, 112, 101, 99, 116];
-                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_48)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                        true => 35u64,
-                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                            let muro__lit_49: &'static [u8] = &[101, 120, 112, 105, 114, 101, 115];
-                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_49)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                true => 36u64,
-                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                    let muro__lit_50: &'static [u8] = &[102, 114, 111, 109];
-                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_50)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                        true => 37u64,
-                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                            let muro__lit_51: &'static [u8] = &[104, 111, 115, 116];
-                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_51)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                true => 38u64,
-                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                    let muro__lit_52: &'static [u8] = &[105, 102, 45, 109, 97, 116, 99, 104];
-                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_52)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                        true => 39u64,
-                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                            let muro__lit_53: &'static [u8] = &[105, 102, 45, 109, 111, 100, 105, 102, 105, 101, 100, 45, 115, 105, 110, 99, 101];
-                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_53)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                true => 40u64,
-                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                    let muro__lit_54: &'static [u8] = &[105, 102, 45, 110, 111, 110, 101, 45, 109, 97, 116, 99, 104];
-                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_54)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                        true => 41u64,
-                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                            let muro__lit_55: &'static [u8] = &[105, 102, 45, 114, 97, 110, 103, 101];
-                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_55)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                true => 42u64,
-                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                    let muro__lit_56: &'static [u8] = &[105, 102, 45, 117, 110, 109, 111, 100, 105, 102, 105, 101, 100, 45, 115, 105, 110, 99, 101];
-                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_56)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                        true => 43u64,
-                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                            let muro__lit_57: &'static [u8] = &[108, 97, 115, 116, 45, 109, 111, 100, 105, 102, 105, 101, 100];
-                                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_57)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                true => 44u64,
-                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_58: &'static [u8] = &[108, 105, 110, 107];
-                                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_58)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                        true => 45u64,
-                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_59: &'static [u8] = &[108, 111, 99, 97, 116, 105, 111, 110];
-                                                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_59)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                true => 46u64,
-                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_60: &'static [u8] = &[109, 97, 120, 45, 102, 111, 114, 119, 97, 114, 100, 115];
-                                                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_60)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                        true => 47u64,
-                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_61: &'static [u8] = &[112, 114, 111, 120, 121, 45, 97, 117, 116, 104, 101, 110, 116, 105, 99, 97, 116, 101];
-                                                                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_61)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                true => 48u64,
-                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_62: &'static [u8] = &[112, 114, 111, 120, 121, 45, 97, 117, 116, 104, 111, 114, 105, 122, 97, 116, 105, 111, 110];
-                                                                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_62)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                        true => 49u64,
-                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_63: &'static [u8] = &[114, 97, 110, 103, 101];
-                                                                                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_63)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                true => 50u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_64: &'static [u8] = &[114, 101, 102, 101, 114, 101, 114];
-                                                                                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_64)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                        true => 51u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_65: &'static [u8] = &[114, 101, 102, 114, 101, 115, 104];
-                                                                                                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_65)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                true => 52u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_66: &'static [u8] = &[114, 101, 116, 114, 121, 45, 97, 102, 116, 101, 114];
-                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_66)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 53u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_67: &'static [u8] = &[115, 101, 114, 118, 101, 114];
-                                                                                                                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_67)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                true => 54u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_68: &'static [u8] = &[115, 101, 116, 45, 99, 111, 111, 107, 105, 101];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_68)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 55u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_69: &'static [u8] = &[115, 116, 114, 105, 99, 116, 45, 116, 114, 97, 110, 115, 112, 111, 114, 116, 45, 115, 101, 99, 117, 114, 105, 116, 121];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_69)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                true => 56u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_70: &'static [u8] = &[116, 114, 97, 110, 115, 102, 101, 114, 45, 101, 110, 99, 111, 100, 105, 110, 103];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_70)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 57u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_71: &'static [u8] = &[117, 115, 101, 114, 45, 97, 103, 101, 110, 116];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_71)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                true => 58u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_72: &'static [u8] = &[118, 97, 114, 121];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_72)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 59u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_73: &'static [u8] = &[118, 105, 97];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_73)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                true => 60u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_74: &'static [u8] = &[119, 119, 119, 45, 97, 117, 116, 104, 101, 110, 116, 105, 99, 97, 116, 101];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((wand(muro__slice_eq(name.clone(), muro__slice_static(muro__lit_74)), muro__slice_eq(value.clone(), muro__slice_empty())))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 61u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        false => 0u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                    }
+        false => match ((wand(muro__slice_eq(name.as_bytes(), b":method"), muro__slice_eq(value.as_bytes(), b"GET")))) {
+            true => 2u64,
+            false => match ((wand(muro__slice_eq(name.as_bytes(), b":method"), muro__slice_eq(value.as_bytes(), b"POST")))) {
+                true => 3u64,
+                false => match ((wand(muro__slice_eq(name.as_bytes(), b":path"), muro__slice_eq(value.as_bytes(), b"/")))) {
+                    true => 4u64,
+                    false => match ((wand(muro__slice_eq(name.as_bytes(), b":path"), muro__slice_eq(value.as_bytes(), b"/index.html")))) {
+                        true => 5u64,
+                        false => match ((wand(muro__slice_eq(name.as_bytes(), b":scheme"), muro__slice_eq(value.as_bytes(), b"http")))) {
+                            true => 6u64,
+                            false => match ((wand(muro__slice_eq(name.as_bytes(), b":scheme"), muro__slice_eq(value.as_bytes(), b"https")))) {
+                                true => 7u64,
+                                false => match ((wand(muro__slice_eq(name.as_bytes(), b":status"), muro__slice_eq(value.as_bytes(), b"200")))) {
+                                    true => 8u64,
+                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b":status"), muro__slice_eq(value.as_bytes(), b"204")))) {
+                                        true => 9u64,
+                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b":status"), muro__slice_eq(value.as_bytes(), b"206")))) {
+                                            true => 10u64,
+                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b":status"), muro__slice_eq(value.as_bytes(), b"304")))) {
+                                                true => 11u64,
+                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b":status"), muro__slice_eq(value.as_bytes(), b"400")))) {
+                                                    true => 12u64,
+                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b":status"), muro__slice_eq(value.as_bytes(), b"404")))) {
+                                                        true => 13u64,
+                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b":status"), muro__slice_eq(value.as_bytes(), b"500")))) {
+                                                            true => 14u64,
+                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"accept-charset"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                true => 15u64,
+                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"accept-encoding"), muro__slice_eq(value.as_bytes(), b"gzip, deflate")))) {
+                                                                    true => 16u64,
+                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"accept-language"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                        true => 17u64,
+                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"accept-ranges"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                            true => 18u64,
+                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"accept"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                true => 19u64,
+                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"access-control-allow-origin"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                    true => 20u64,
+                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"age"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                        true => 21u64,
+                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"allow"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                            true => 22u64,
+                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"authorization"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                true => 23u64,
+                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"cache-control"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                    true => 24u64,
+                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"content-disposition"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                        true => 25u64,
+                                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"content-encoding"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                            true => 26u64,
+                                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"content-language"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                true => 27u64,
+                                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"content-length"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                    true => 28u64,
+                                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"content-location"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                        true => 29u64,
+                                                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"content-range"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                            true => 30u64,
+                                                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"content-type"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                true => 31u64,
+                                                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"cookie"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                    true => 32u64,
+                                                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"date"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                        true => 33u64,
+                                                                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"etag"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                            true => 34u64,
+                                                                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"expect"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                true => 35u64,
+                                                                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"expires"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                    true => 36u64,
+                                                                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"from"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                        true => 37u64,
+                                                                                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"host"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                            true => 38u64,
+                                                                                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"if-match"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                true => 39u64,
+                                                                                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"if-modified-since"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                    true => 40u64,
+                                                                                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"if-none-match"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                        true => 41u64,
+                                                                                                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"if-range"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                            true => 42u64,
+                                                                                                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"if-unmodified-since"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                true => 43u64,
+                                                                                                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"last-modified"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                    true => 44u64,
+                                                                                                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"link"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                        true => 45u64,
+                                                                                                                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"location"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                            true => 46u64,
+                                                                                                                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"max-forwards"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                true => 47u64,
+                                                                                                                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"proxy-authenticate"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                    true => 48u64,
+                                                                                                                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"proxy-authorization"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                        true => 49u64,
+                                                                                                                                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"range"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                            true => 50u64,
+                                                                                                                                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"referer"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                true => 51u64,
+                                                                                                                                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"refresh"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                    true => 52u64,
+                                                                                                                                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"retry-after"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                        true => 53u64,
+                                                                                                                                                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"server"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                            true => 54u64,
+                                                                                                                                                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"set-cookie"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                                true => 55u64,
+                                                                                                                                                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"strict-transport-security"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                                    true => 56u64,
+                                                                                                                                                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"transfer-encoding"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                                        true => 57u64,
+                                                                                                                                                                                                                                        false => match ((wand(muro__slice_eq(name.as_bytes(), b"user-agent"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                                            true => 58u64,
+                                                                                                                                                                                                                                            false => match ((wand(muro__slice_eq(name.as_bytes(), b"vary"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                                                true => 59u64,
+                                                                                                                                                                                                                                                false => match ((wand(muro__slice_eq(name.as_bytes(), b"via"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                                                    true => 60u64,
+                                                                                                                                                                                                                                                    false => match ((wand(muro__slice_eq(name.as_bytes(), b"www-authenticate"), muro__slice_eq(value.as_bytes(), b"")))) {
+                                                                                                                                                                                                                                                        true => 61u64,
+                                                                                                                                                                                                                                                        false => 0u64,
+                                                                                                                                                                                                                                                    },
                                                                                                                                                                                                                                                 },
-                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                            },
                                                                                                                                                                                                                                         },
-                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                    },
                                                                                                                                                                                                                                 },
-                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                            },
                                                                                                                                                                                                                         },
-                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                    },
                                                                                                                                                                                                                 },
-                                                                                                                                                                                                            }
+                                                                                                                                                                                                            },
                                                                                                                                                                                                         },
-                                                                                                                                                                                                    }
+                                                                                                                                                                                                    },
                                                                                                                                                                                                 },
-                                                                                                                                                                                            }
+                                                                                                                                                                                            },
                                                                                                                                                                                         },
-                                                                                                                                                                                    }
+                                                                                                                                                                                    },
                                                                                                                                                                                 },
-                                                                                                                                                                            }
+                                                                                                                                                                            },
                                                                                                                                                                         },
-                                                                                                                                                                    }
+                                                                                                                                                                    },
                                                                                                                                                                 },
-                                                                                                                                                            }
+                                                                                                                                                            },
                                                                                                                                                         },
-                                                                                                                                                    }
+                                                                                                                                                    },
                                                                                                                                                 },
-                                                                                                                                            }
+                                                                                                                                            },
                                                                                                                                         },
-                                                                                                                                    }
+                                                                                                                                    },
                                                                                                                                 },
-                                                                                                                            }
+                                                                                                                            },
                                                                                                                         },
-                                                                                                                    }
+                                                                                                                    },
                                                                                                                 },
-                                                                                                            }
+                                                                                                            },
                                                                                                         },
-                                                                                                    }
+                                                                                                    },
                                                                                                 },
-                                                                                            }
+                                                                                            },
                                                                                         },
-                                                                                    }
+                                                                                    },
                                                                                 },
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+                                                                            },
+                                                                        },
+                                                                    },
+                                                                },
+                                                            },
+                                                        },
+                                                    },
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
     }
 }
 
 pub fn staticNameIx(name: muro__slice) -> u64 {
-    let muro__lit: &'static [u8] = &[58, 97, 117, 116, 104, 111, 114, 105, 116, 121];
-    match (muro__slice_eq(name.clone(), muro__slice_static(muro__lit))) {
+    muro__ref_staticNameIx(&name)
+}
+
+fn muro__ref_staticNameIx(name: &muro__slice) -> u64 {
+    match ((muro__slice_eq(name.as_bytes(), b":authority"))) {
         true => 1u64,
-        false => {
-            let muro__lit_1: &'static [u8] = &[58, 109, 101, 116, 104, 111, 100];
-            match (muro__slice_eq(name.clone(), muro__slice_static(muro__lit_1))) {
-                true => 2u64,
-                false => {
-                    let muro__lit_2: &'static [u8] = &[58, 109, 101, 116, 104, 111, 100];
-                    match (muro__slice_eq(name.clone(), muro__slice_static(muro__lit_2))) {
-                        true => 3u64,
-                        false => {
-                            let muro__lit_3: &'static [u8] = &[58, 112, 97, 116, 104];
-                            match (muro__slice_eq(name.clone(), muro__slice_static(muro__lit_3))) {
-                                true => 4u64,
-                                false => {
-                                    let muro__lit_4: &'static [u8] = &[58, 112, 97, 116, 104];
-                                    match (muro__slice_eq(
-                                        name.clone(),
-                                        muro__slice_static(muro__lit_4),
-                                    )) {
-                                        true => 5u64,
-                                        false => {
-                                            let muro__lit_5: &'static [u8] =
-                                                &[58, 115, 99, 104, 101, 109, 101];
-                                            match (muro__slice_eq(
-                                                name.clone(),
-                                                muro__slice_static(muro__lit_5),
-                                            )) {
-                                                true => 6u64,
-                                                false => {
-                                                    let muro__lit_6: &'static [u8] =
-                                                        &[58, 115, 99, 104, 101, 109, 101];
-                                                    match (muro__slice_eq(
-                                                        name.clone(),
-                                                        muro__slice_static(muro__lit_6),
-                                                    )) {
-                                                        true => 7u64,
-                                                        false => {
-                                                            let muro__lit_7: &'static [u8] =
-                                                                &[58, 115, 116, 97, 116, 117, 115];
-                                                            match (muro__slice_eq(
-                                                                name.clone(),
-                                                                muro__slice_static(muro__lit_7),
-                                                            )) {
-                                                                true => 8u64,
-                                                                false => {
-                                                                    let muro__lit_8: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                    match (muro__slice_eq(
-                                                                        name.clone(),
-                                                                        muro__slice_static(
-                                                                            muro__lit_8,
-                                                                        ),
-                                                                    )) {
-                                                                        true => 9u64,
-                                                                        false => {
-                                                                            let muro__lit_9: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                            match (muro__slice_eq(
-                                                                                name.clone(),
-                                                                                muro__slice_static(
-                                                                                    muro__lit_9,
-                                                                                ),
-                                                                            )) {
-                                                                                true => 10u64,
-                                                                                false => {
-                                                                                    let muro__lit_10: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_10)))) {
-                                                                                        true => 11u64,
-                                                                                        false => {
-                                                                                            let muro__lit_11: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_11)))) {
-                                                                                                true => 12u64,
-                                                                                                false => {
-                                                                                                    let muro__lit_12: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_12)))) {
-                                                                                                        true => 13u64,
-                                                                                                        false => {
-                                                                                                            let muro__lit_13: &'static [u8] = &[58, 115, 116, 97, 116, 117, 115];
-                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_13)))) {
-                                                                                                                true => 14u64,
-                                                                                                                false => {
-                                                                                                                    let muro__lit_14: &'static [u8] = &[97, 99, 99, 101, 112, 116, 45, 99, 104, 97, 114, 115, 101, 116];
-                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_14)))) {
-                                                                                                                        true => 15u64,
-                                                                                                                        false => {
-                                                                                                                            let muro__lit_15: &'static [u8] = &[97, 99, 99, 101, 112, 116, 45, 101, 110, 99, 111, 100, 105, 110, 103];
-                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_15)))) {
-                                                                                                                                true => 16u64,
-                                                                                                                                false => {
-                                                                                                                                    let muro__lit_16: &'static [u8] = &[97, 99, 99, 101, 112, 116, 45, 108, 97, 110, 103, 117, 97, 103, 101];
-                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_16)))) {
-                                                                                                                                        true => 17u64,
-                                                                                                                                        false => {
-                                                                                                                                            let muro__lit_17: &'static [u8] = &[97, 99, 99, 101, 112, 116, 45, 114, 97, 110, 103, 101, 115];
-                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_17)))) {
-                                                                                                                                                true => 18u64,
-                                                                                                                                                false => {
-                                                                                                                                                    let muro__lit_18: &'static [u8] = &[97, 99, 99, 101, 112, 116];
-                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_18)))) {
-                                                                                                                                                        true => 19u64,
-                                                                                                                                                        false => {
-                                                                                                                                                            let muro__lit_19: &'static [u8] = &[97, 99, 99, 101, 115, 115, 45, 99, 111, 110, 116, 114, 111, 108, 45, 97, 108, 108, 111, 119, 45, 111, 114, 105, 103, 105, 110];
-                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_19)))) {
-                                                                                                                                                                true => 20u64,
-                                                                                                                                                                false => {
-                                                                                                                                                                    let muro__lit_20: &'static [u8] = &[97, 103, 101];
-                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_20)))) {
-                                                                                                                                                                        true => 21u64,
-                                                                                                                                                                        false => {
-                                                                                                                                                                            let muro__lit_21: &'static [u8] = &[97, 108, 108, 111, 119];
-                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_21)))) {
-                                                                                                                                                                                true => 22u64,
-                                                                                                                                                                                false => {
-                                                                                                                                                                                    let muro__lit_22: &'static [u8] = &[97, 117, 116, 104, 111, 114, 105, 122, 97, 116, 105, 111, 110];
-                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_22)))) {
-                                                                                                                                                                                        true => 23u64,
-                                                                                                                                                                                        false => {
-                                                                                                                                                                                            let muro__lit_23: &'static [u8] = &[99, 97, 99, 104, 101, 45, 99, 111, 110, 116, 114, 111, 108];
-                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_23)))) {
-                                                                                                                                                                                                true => 24u64,
-                                                                                                                                                                                                false => {
-                                                                                                                                                                                                    let muro__lit_24: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 100, 105, 115, 112, 111, 115, 105, 116, 105, 111, 110];
-                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_24)))) {
-                                                                                                                                                                                                        true => 25u64,
-                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                            let muro__lit_25: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 101, 110, 99, 111, 100, 105, 110, 103];
-                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_25)))) {
-                                                                                                                                                                                                                true => 26u64,
-                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                    let muro__lit_26: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 108, 97, 110, 103, 117, 97, 103, 101];
-                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_26)))) {
-                                                                                                                                                                                                                        true => 27u64,
-                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                            let muro__lit_27: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104];
-                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_27)))) {
-                                                                                                                                                                                                                                true => 28u64,
-                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                    let muro__lit_28: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 108, 111, 99, 97, 116, 105, 111, 110];
-                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_28)))) {
-                                                                                                                                                                                                                                        true => 29u64,
-                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                            let muro__lit_29: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 114, 97, 110, 103, 101];
-                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_29)))) {
-                                                                                                                                                                                                                                                true => 30u64,
-                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                    let muro__lit_30: &'static [u8] = &[99, 111, 110, 116, 101, 110, 116, 45, 116, 121, 112, 101];
-                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_30)))) {
-                                                                                                                                                                                                                                                        true => 31u64,
-                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                            let muro__lit_31: &'static [u8] = &[99, 111, 111, 107, 105, 101];
-                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_31)))) {
-                                                                                                                                                                                                                                                                true => 32u64,
-                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                    let muro__lit_32: &'static [u8] = &[100, 97, 116, 101];
-                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_32)))) {
-                                                                                                                                                                                                                                                                        true => 33u64,
-                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                            let muro__lit_33: &'static [u8] = &[101, 116, 97, 103];
-                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_33)))) {
-                                                                                                                                                                                                                                                                                true => 34u64,
-                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                    let muro__lit_34: &'static [u8] = &[101, 120, 112, 101, 99, 116];
-                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_34)))) {
-                                                                                                                                                                                                                                                                                        true => 35u64,
-                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                            let muro__lit_35: &'static [u8] = &[101, 120, 112, 105, 114, 101, 115];
-                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_35)))) {
-                                                                                                                                                                                                                                                                                                true => 36u64,
-                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                    let muro__lit_36: &'static [u8] = &[102, 114, 111, 109];
-                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_36)))) {
-                                                                                                                                                                                                                                                                                                        true => 37u64,
-                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                            let muro__lit_37: &'static [u8] = &[104, 111, 115, 116];
-                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_37)))) {
-                                                                                                                                                                                                                                                                                                                true => 38u64,
-                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                    let muro__lit_38: &'static [u8] = &[105, 102, 45, 109, 97, 116, 99, 104];
-                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_38)))) {
-                                                                                                                                                                                                                                                                                                                        true => 39u64,
-                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                            let muro__lit_39: &'static [u8] = &[105, 102, 45, 109, 111, 100, 105, 102, 105, 101, 100, 45, 115, 105, 110, 99, 101];
-                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_39)))) {
-                                                                                                                                                                                                                                                                                                                                true => 40u64,
-                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                    let muro__lit_40: &'static [u8] = &[105, 102, 45, 110, 111, 110, 101, 45, 109, 97, 116, 99, 104];
-                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_40)))) {
-                                                                                                                                                                                                                                                                                                                                        true => 41u64,
-                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                            let muro__lit_41: &'static [u8] = &[105, 102, 45, 114, 97, 110, 103, 101];
-                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_41)))) {
-                                                                                                                                                                                                                                                                                                                                                true => 42u64,
-                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                    let muro__lit_42: &'static [u8] = &[105, 102, 45, 117, 110, 109, 111, 100, 105, 102, 105, 101, 100, 45, 115, 105, 110, 99, 101];
-                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_42)))) {
-                                                                                                                                                                                                                                                                                                                                                        true => 43u64,
-                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                            let muro__lit_43: &'static [u8] = &[108, 97, 115, 116, 45, 109, 111, 100, 105, 102, 105, 101, 100];
-                                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_43)))) {
-                                                                                                                                                                                                                                                                                                                                                                true => 44u64,
-                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_44: &'static [u8] = &[108, 105, 110, 107];
-                                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_44)))) {
-                                                                                                                                                                                                                                                                                                                                                                        true => 45u64,
-                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_45: &'static [u8] = &[108, 111, 99, 97, 116, 105, 111, 110];
-                                                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_45)))) {
-                                                                                                                                                                                                                                                                                                                                                                                true => 46u64,
-                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_46: &'static [u8] = &[109, 97, 120, 45, 102, 111, 114, 119, 97, 114, 100, 115];
-                                                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_46)))) {
-                                                                                                                                                                                                                                                                                                                                                                                        true => 47u64,
-                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_47: &'static [u8] = &[112, 114, 111, 120, 121, 45, 97, 117, 116, 104, 101, 110, 116, 105, 99, 97, 116, 101];
-                                                                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_47)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                true => 48u64,
-                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_48: &'static [u8] = &[112, 114, 111, 120, 121, 45, 97, 117, 116, 104, 111, 114, 105, 122, 97, 116, 105, 111, 110];
-                                                                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_48)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                        true => 49u64,
-                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_49: &'static [u8] = &[114, 97, 110, 103, 101];
-                                                                                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_49)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                true => 50u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_50: &'static [u8] = &[114, 101, 102, 101, 114, 101, 114];
-                                                                                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_50)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                        true => 51u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_51: &'static [u8] = &[114, 101, 102, 114, 101, 115, 104];
-                                                                                                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_51)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                true => 52u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_52: &'static [u8] = &[114, 101, 116, 114, 121, 45, 97, 102, 116, 101, 114];
-                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_52)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 53u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_53: &'static [u8] = &[115, 101, 114, 118, 101, 114];
-                                                                                                                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_53)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                true => 54u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_54: &'static [u8] = &[115, 101, 116, 45, 99, 111, 111, 107, 105, 101];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_54)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 55u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_55: &'static [u8] = &[115, 116, 114, 105, 99, 116, 45, 116, 114, 97, 110, 115, 112, 111, 114, 116, 45, 115, 101, 99, 117, 114, 105, 116, 121];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_55)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                true => 56u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_56: &'static [u8] = &[116, 114, 97, 110, 115, 102, 101, 114, 45, 101, 110, 99, 111, 100, 105, 110, 103];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_56)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 57u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_57: &'static [u8] = &[117, 115, 101, 114, 45, 97, 103, 101, 110, 116];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_57)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                true => 58u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_58: &'static [u8] = &[118, 97, 114, 121];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_58)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 59u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            let muro__lit_59: &'static [u8] = &[118, 105, 97];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_59)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                true => 60u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                false => {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    let muro__lit_60: &'static [u8] = &[119, 119, 119, 45, 97, 117, 116, 104, 101, 110, 116, 105, 99, 97, 116, 101];
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    match ((muro__slice_eq(name.clone(), muro__slice_static(muro__lit_60)))) {
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        true => 61u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        false => 0u64,
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                                    }
-                                                                                                                                                                                                                                                                },
-                                                                                                                                                                                                                                                            }
-                                                                                                                                                                                                                                                        },
-                                                                                                                                                                                                                                                    }
+        false => match ((muro__slice_eq(name.as_bytes(), b":method"))) {
+            true => 2u64,
+            false => match ((muro__slice_eq(name.as_bytes(), b":method"))) {
+                true => 3u64,
+                false => match ((muro__slice_eq(name.as_bytes(), b":path"))) {
+                    true => 4u64,
+                    false => match ((muro__slice_eq(name.as_bytes(), b":path"))) {
+                        true => 5u64,
+                        false => match ((muro__slice_eq(name.as_bytes(), b":scheme"))) {
+                            true => 6u64,
+                            false => match ((muro__slice_eq(name.as_bytes(), b":scheme"))) {
+                                true => 7u64,
+                                false => match ((muro__slice_eq(name.as_bytes(), b":status"))) {
+                                    true => 8u64,
+                                    false => match ((muro__slice_eq(name.as_bytes(), b":status"))) {
+                                        true => 9u64,
+                                        false => match ((muro__slice_eq(name.as_bytes(), b":status"))) {
+                                            true => 10u64,
+                                            false => match ((muro__slice_eq(name.as_bytes(), b":status"))) {
+                                                true => 11u64,
+                                                false => match ((muro__slice_eq(name.as_bytes(), b":status"))) {
+                                                    true => 12u64,
+                                                    false => match ((muro__slice_eq(name.as_bytes(), b":status"))) {
+                                                        true => 13u64,
+                                                        false => match ((muro__slice_eq(name.as_bytes(), b":status"))) {
+                                                            true => 14u64,
+                                                            false => match ((muro__slice_eq(name.as_bytes(), b"accept-charset"))) {
+                                                                true => 15u64,
+                                                                false => match ((muro__slice_eq(name.as_bytes(), b"accept-encoding"))) {
+                                                                    true => 16u64,
+                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"accept-language"))) {
+                                                                        true => 17u64,
+                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"accept-ranges"))) {
+                                                                            true => 18u64,
+                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"accept"))) {
+                                                                                true => 19u64,
+                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"access-control-allow-origin"))) {
+                                                                                    true => 20u64,
+                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"age"))) {
+                                                                                        true => 21u64,
+                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"allow"))) {
+                                                                                            true => 22u64,
+                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"authorization"))) {
+                                                                                                true => 23u64,
+                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"cache-control"))) {
+                                                                                                    true => 24u64,
+                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"content-disposition"))) {
+                                                                                                        true => 25u64,
+                                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"content-encoding"))) {
+                                                                                                            true => 26u64,
+                                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"content-language"))) {
+                                                                                                                true => 27u64,
+                                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"content-length"))) {
+                                                                                                                    true => 28u64,
+                                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"content-location"))) {
+                                                                                                                        true => 29u64,
+                                                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"content-range"))) {
+                                                                                                                            true => 30u64,
+                                                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"content-type"))) {
+                                                                                                                                true => 31u64,
+                                                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"cookie"))) {
+                                                                                                                                    true => 32u64,
+                                                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"date"))) {
+                                                                                                                                        true => 33u64,
+                                                                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"etag"))) {
+                                                                                                                                            true => 34u64,
+                                                                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"expect"))) {
+                                                                                                                                                true => 35u64,
+                                                                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"expires"))) {
+                                                                                                                                                    true => 36u64,
+                                                                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"from"))) {
+                                                                                                                                                        true => 37u64,
+                                                                                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"host"))) {
+                                                                                                                                                            true => 38u64,
+                                                                                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"if-match"))) {
+                                                                                                                                                                true => 39u64,
+                                                                                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"if-modified-since"))) {
+                                                                                                                                                                    true => 40u64,
+                                                                                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"if-none-match"))) {
+                                                                                                                                                                        true => 41u64,
+                                                                                                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"if-range"))) {
+                                                                                                                                                                            true => 42u64,
+                                                                                                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"if-unmodified-since"))) {
+                                                                                                                                                                                true => 43u64,
+                                                                                                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"last-modified"))) {
+                                                                                                                                                                                    true => 44u64,
+                                                                                                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"link"))) {
+                                                                                                                                                                                        true => 45u64,
+                                                                                                                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"location"))) {
+                                                                                                                                                                                            true => 46u64,
+                                                                                                                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"max-forwards"))) {
+                                                                                                                                                                                                true => 47u64,
+                                                                                                                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"proxy-authenticate"))) {
+                                                                                                                                                                                                    true => 48u64,
+                                                                                                                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"proxy-authorization"))) {
+                                                                                                                                                                                                        true => 49u64,
+                                                                                                                                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"range"))) {
+                                                                                                                                                                                                            true => 50u64,
+                                                                                                                                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"referer"))) {
+                                                                                                                                                                                                                true => 51u64,
+                                                                                                                                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"refresh"))) {
+                                                                                                                                                                                                                    true => 52u64,
+                                                                                                                                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"retry-after"))) {
+                                                                                                                                                                                                                        true => 53u64,
+                                                                                                                                                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"server"))) {
+                                                                                                                                                                                                                            true => 54u64,
+                                                                                                                                                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"set-cookie"))) {
+                                                                                                                                                                                                                                true => 55u64,
+                                                                                                                                                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"strict-transport-security"))) {
+                                                                                                                                                                                                                                    true => 56u64,
+                                                                                                                                                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"transfer-encoding"))) {
+                                                                                                                                                                                                                                        true => 57u64,
+                                                                                                                                                                                                                                        false => match ((muro__slice_eq(name.as_bytes(), b"user-agent"))) {
+                                                                                                                                                                                                                                            true => 58u64,
+                                                                                                                                                                                                                                            false => match ((muro__slice_eq(name.as_bytes(), b"vary"))) {
+                                                                                                                                                                                                                                                true => 59u64,
+                                                                                                                                                                                                                                                false => match ((muro__slice_eq(name.as_bytes(), b"via"))) {
+                                                                                                                                                                                                                                                    true => 60u64,
+                                                                                                                                                                                                                                                    false => match ((muro__slice_eq(name.as_bytes(), b"www-authenticate"))) {
+                                                                                                                                                                                                                                                        true => 61u64,
+                                                                                                                                                                                                                                                        false => 0u64,
+                                                                                                                                                                                                                                                    },
                                                                                                                                                                                                                                                 },
-                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                            },
                                                                                                                                                                                                                                         },
-                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                    },
                                                                                                                                                                                                                                 },
-                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                            },
                                                                                                                                                                                                                         },
-                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                    },
                                                                                                                                                                                                                 },
-                                                                                                                                                                                                            }
+                                                                                                                                                                                                            },
                                                                                                                                                                                                         },
-                                                                                                                                                                                                    }
+                                                                                                                                                                                                    },
                                                                                                                                                                                                 },
-                                                                                                                                                                                            }
+                                                                                                                                                                                            },
                                                                                                                                                                                         },
-                                                                                                                                                                                    }
+                                                                                                                                                                                    },
                                                                                                                                                                                 },
-                                                                                                                                                                            }
+                                                                                                                                                                            },
                                                                                                                                                                         },
-                                                                                                                                                                    }
+                                                                                                                                                                    },
                                                                                                                                                                 },
-                                                                                                                                                            }
+                                                                                                                                                            },
                                                                                                                                                         },
-                                                                                                                                                    }
+                                                                                                                                                    },
                                                                                                                                                 },
-                                                                                                                                            }
+                                                                                                                                            },
                                                                                                                                         },
-                                                                                                                                    }
+                                                                                                                                    },
                                                                                                                                 },
-                                                                                                                            }
+                                                                                                                            },
                                                                                                                         },
-                                                                                                                    }
+                                                                                                                    },
                                                                                                                 },
-                                                                                                            }
+                                                                                                            },
                                                                                                         },
-                                                                                                    }
+                                                                                                    },
                                                                                                 },
-                                                                                            }
+                                                                                            },
                                                                                         },
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+                                                                                    },
+                                                                                },
+                                                                            },
+                                                                        },
+                                                                    },
+                                                                },
+                                                            },
+                                                        },
+                                                    },
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
     }
 }
 
@@ -4325,13 +3869,12 @@ pub fn huffRun(s: muro__slice) -> Hd {
     let mut muro__s = hdStart();
     let mut muro__s_1 = s;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_1(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_1(muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_1(b: u8, zur: muro__slice, acc: Hd) -> Hd {
+fn muro__step_1(b: u8, zur: &muro__slice, acc: Hd) -> Hd {
     huffOctet(acc, b)
 }
 
@@ -5930,13 +5473,12 @@ pub fn huffDecode(s: muro__slice) -> muro__slice {
     let mut muro__s = dacc(hdStart(), muro__slice_empty());
     let mut muro__s_1 = s;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_2(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_2(muro__s_2, &muro__s_1, muro__s);
     }
     daccOut(muro__s)
 }
 
-fn muro__step_2(b: u8, zur: muro__slice, acc: Dacc) -> Dacc {
+fn muro__step_2(b: u8, zur: &muro__slice, acc: Dacc) -> Dacc {
     daccStep(acc, b)
 }
 
@@ -6045,18 +5587,17 @@ pub fn huffLen(s: muro__slice) -> u64 {
     let mut muro__s = 0u64;
     let mut muro__s_1 = s;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_3(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_3(muro__s_2, &muro__s_1, muro__s);
     }
     quot(muro__s.wrapping_add(7u64), 8u64)
 }
 
-fn muro__step_3(b: u8, zur: muro__slice, acc: u64) -> u64 {
+fn muro__step_3(b: u8, zur: &muro__slice, acc: u64) -> u64 {
     acc.wrapping_add(huffBits((b as u64)))
 }
 
 pub fn huffShorter(s: muro__slice) -> bool {
-    (huffLen(s.clone()) < (s.clone().len() as u64))
+    (huffLen(s.clone()) < (s.as_bytes().len() as u64))
 }
 
 pub fn appendOuts(out: muro__slice, st: He) -> muro__slice {
@@ -6135,13 +5676,12 @@ pub fn huffEncode(s: muro__slice) -> muro__slice {
     let mut muro__s = eacc(heStart(), muro__slice_empty());
     let mut muro__s_1 = s;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_4(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_4(muro__s_2, &muro__s_1, muro__s);
     }
     eaccOut(muro__s)
 }
 
-fn muro__step_4(b: u8, zur: muro__slice, acc: Eacc) -> Eacc {
+fn muro__step_4(b: u8, zur: &muro__slice, acc: Eacc) -> Eacc {
     eaccStep(acc, b)
 }
 
@@ -6314,7 +5854,7 @@ pub fn strBody(s: muro__slice, h: u64, r: IntRes) -> Str {
     match (r) {
         IntRes::intres(st, len, q) => match (wnot(isNil(st))) {
             true => strFail(st, q),
-            false => match ((s.clone().len() as u64).wrapping_sub(q) < len) {
+            false => match ((s.as_bytes().len() as u64).wrapping_sub(q) < len) {
                 true => strFail(1u64, q),
                 false => match (isNil(h)) {
                     true => str_k(0u64, q, len, h, addw(q, len)),
@@ -6334,7 +5874,7 @@ pub fn strBody(s: muro__slice, h: u64, r: IntRes) -> Str {
 pub fn readStr(s: muro__slice, off: u64) -> Str {
     strBody(
         s.clone(),
-        bitOf(oct(s.clone(), off), 128u64),
+        bitOf(muro__ref_oct(&s, off), 128u64),
         decodeInt(s.clone(), off, 7u64),
     )
 }
@@ -6422,14 +5962,14 @@ pub fn fldOf(s: muro__slice, off: u64, dyn_k: u64, limit: u64, seen: bool, r: Re
 }
 
 pub fn parseField(s: muro__slice, off: u64, dyn_k: u64, limit: u64, seen: bool) -> Fld {
-    match (off < (s.clone().len() as u64)) {
+    match (off < (s.as_bytes().len() as u64)) {
         true => fldOf(
             s.clone(),
             off,
             dyn_k,
             limit,
             seen,
-            repOf(oct(s.clone(), off)),
+            repOf(muro__ref_oct(&s, off)),
         ),
         false => fldFail(1u64, 0u64, off),
     }
@@ -6626,7 +6166,7 @@ pub fn intRoundTrip(v: muro__Nat, n: muro__Nat) -> Bool {
     boolOf(intResIs(
         decodeInt(shzus9324.clone(), 0u64, muro__to_u64(&n.clone())),
         muro__to_u64(&v.clone()),
-        (shzus9324.clone().len() as u64),
+        (shzus9324.as_bytes().len() as u64),
     ))
 }
 
@@ -6645,11 +6185,19 @@ pub fn staticValueAt(i: muro__Nat) -> muro__slice {
 }
 
 pub fn staticFullN(name: muro__slice, value: muro__slice) -> muro__Nat {
-    muro__from_u64(staticFull(name, value) as u64)
+    muro__ref_staticFullN(&name, &value)
+}
+
+fn muro__ref_staticFullN(name: &muro__slice, value: &muro__slice) -> muro__Nat {
+    muro__from_u64(muro__ref_staticFull(name, value) as u64)
 }
 
 pub fn staticNameIxN(name: muro__slice) -> muro__Nat {
-    muro__from_u64(staticNameIx(name) as u64)
+    muro__ref_staticNameIxN(&name)
+}
+
+fn muro__ref_staticNameIxN(name: &muro__slice) -> muro__Nat {
+    muro__from_u64(muro__ref_staticNameIx(name) as u64)
 }
 
 pub fn huffFault(s: muro__slice) -> Fault {

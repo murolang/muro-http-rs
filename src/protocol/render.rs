@@ -123,7 +123,7 @@ fn rdStep(st: Dec) -> Dec {
         ::std::result::Result::Err(muro__rc) => (*muro__rc).clone(),
     }) {
         muro__node_Dec::dec(n, out) => match (n == 0u64) {
-            true => match ((out.len() as u64) == 0u64) {
+            true => match ((out.as_bytes().len() as u64) == 0u64) {
                 true => {
                     let muro__lit: &'static [u8] = &[48];
                     dec(0u64, muro__slice_static(muro__lit))
@@ -160,8 +160,7 @@ fn rdShow(n: u64) -> muro__slice {
             let mut muro__s = dec(n, muro__slice_empty());
             let mut muro__s_3 = muro__slice_static(muro__lit_1);
             while let ::std::option::Option::Some(muro__s_4) = muro__slice_pop(&mut muro__s_3) {
-                let muro__s_5 = muro__s_3.clone();
-                muro__s = muro__step_0(muro__s_4, muro__s_5, muro__s);
+                muro__s = muro__step_0(muro__s_4, &muro__s_3, muro__s);
             }
             match (match ::std::sync::Arc::try_unwrap((muro__s).0) {
                 ::std::result::Result::Ok(muro__v) => muro__v,
@@ -173,7 +172,7 @@ fn rdShow(n: u64) -> muro__slice {
     }
 }
 
-fn muro__step_0(zub: u8, zur: muro__slice, st: Dec) -> Dec {
+fn muro__step_0(zub: u8, zur: &muro__slice, st: Dec) -> Dec {
     rdStep(st)
 }
 
@@ -252,12 +251,19 @@ pub fn httpLine(code: u64, reason: muro__slice) -> muro__slice {
 }
 
 pub fn httpCL(body: muro__slice) -> muro__slice {
+    muro__ref_httpCL(&body)
+}
+
+fn muro__ref_httpCL(body: &muro__slice) -> muro__slice {
     let muro__lit: &'static [u8] = &[
         67, 111, 110, 116, 101, 110, 116, 45, 76, 101, 110, 103, 116, 104, 58, 32,
     ];
     let muro__lit_1: &'static [u8] = &[13, 10];
     muro__bytes_cat(
-        muro__bytes_cat(muro__slice_static(muro__lit), rdShow((body.len() as u64))),
+        muro__bytes_cat(
+            muro__slice_static(muro__lit),
+            rdShow((body.as_bytes().len() as u64)),
+        ),
         muro__slice_static(muro__lit_1),
     )
 }
@@ -320,7 +326,7 @@ pub fn httpRender(
         httpLine(status, reason),
         httpDate(date),
         httpConn(keep),
-        httpCL(body.clone()),
+        muro__ref_httpCL(&body),
         extra,
         httpBody(body.clone(), omit),
     )
@@ -488,7 +494,7 @@ fn hxStep(st: Hx) -> Hx {
         ::std::result::Result::Err(muro__rc) => (*muro__rc).clone(),
     }) {
         muro__node_Hx::hx(n, out) => match (n == 0u64) {
-            true => match ((out.len() as u64) == 0u64) {
+            true => match ((out.as_bytes().len() as u64) == 0u64) {
                 true => {
                     let muro__lit: &'static [u8] = &[48];
                     hx(0u64, muro__slice_static(muro__lit))
@@ -525,8 +531,7 @@ fn hxShow(n: u64) -> muro__slice {
             let mut muro__s = hx(n, muro__slice_empty());
             let mut muro__s_3 = muro__slice_static(muro__lit_1);
             while let ::std::option::Option::Some(muro__s_4) = muro__slice_pop(&mut muro__s_3) {
-                let muro__s_5 = muro__s_3.clone();
-                muro__s = muro__step_1(muro__s_4, muro__s_5, muro__s);
+                muro__s = muro__step_1(muro__s_4, &muro__s_3, muro__s);
             }
             match (match ::std::sync::Arc::try_unwrap((muro__s).0) {
                 ::std::result::Result::Ok(muro__v) => muro__v,
@@ -538,12 +543,12 @@ fn hxShow(n: u64) -> muro__slice {
     }
 }
 
-fn muro__step_1(zub: u8, zur: muro__slice, st: Hx) -> Hx {
+fn muro__step_1(zub: u8, zur: &muro__slice, st: Hx) -> Hx {
     hxStep(st)
 }
 
 pub fn httpChunk(body: muro__slice) -> muro__slice {
-    match ((body.clone().len() as u64) == 0u64) {
+    match ((body.as_bytes().len() as u64) == 0u64) {
         true => {
             let muro__lit: &'static [u8] = &[48, 13, 10, 13, 10];
             muro__slice_static(muro__lit)
@@ -554,7 +559,7 @@ pub fn httpChunk(body: muro__slice) -> muro__slice {
             muro__bytes_cat(
                 muro__bytes_cat(
                     muro__bytes_cat(
-                        hxShow((body.clone().len() as u64)),
+                        hxShow((body.as_bytes().len() as u64)),
                         muro__slice_static(muro__lit_1),
                     ),
                     body.clone(),

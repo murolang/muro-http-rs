@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerate src/muro_rt.rs and src/protocol/*.rs from a muro-http checkout.
-# Requires a compiled Muro compiler (0.25.0 or later) with --backend rust,
+# Requires a compiled Muro compiler (0.25.5 or later) with --backend rust,
 # --runtime-module, --emit-runtime, and --fuel.
 set -euo pipefail
 
@@ -133,6 +133,13 @@ tail = text[start:].replace("::std::sync::Arc", "::std::rc::Rc")
 assert "::std::rc::Rc<[u8]>" in tail, "muro_rt layout changed; update emit.sh"
 path.write_text(text[:start] + note + tail)
 PY
+
+# The compiler emits unformatted source. Format it the way the rest of
+# the crate is formatted so `cargo fmt --check` passes and regeneration
+# is a stable, reviewable diff.
+for f in "${ROOT}/src/muro_rt.rs" "${DEST}"/*.rs; do
+  rustfmt --edition 2024 "${f}"
+done
 
 echo "wrote src/muro_rt.rs and src/protocol/*.rs"
 wc -l "${ROOT}/src/muro_rt.rs" "${ROOT}/src/protocol"/*.rs

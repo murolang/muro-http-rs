@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Run h2spec (https://github.com/summerwind/h2spec) against the
 # muro-httpd example server, over h2c (prior knowledge) and TLS with
-# ALPN h2. Each mode gets a fresh server on an ephemeral port and, for
-# TLS, a throwaway self-signed certificate.
+# ALPN h2, and over h2c with `--h2-max-streams 1` (the smallest
+# SETTINGS_MAX_CONCURRENT_STREAMS, so h2spec's 5.1.2 exercises a
+# refused stream). Each mode gets a fresh server on an ephemeral port
+# and, for TLS, a throwaway self-signed certificate.
 #
-#   scripts/h2spec.sh                 # h2c and tls, --strict
+#   scripts/h2spec.sh                 # h2c, tls, and h2c-streams1, --strict
 #   H2SPEC_MODES=tls scripts/h2spec.sh
 #   H2SPEC_STRICT=0 scripts/h2spec.sh # default (non-strict) suite
 #
@@ -16,7 +18,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 H2SPEC="${H2SPEC:-h2spec}"
 H2SPEC_TIMEOUT="${H2SPEC_TIMEOUT:-2}"
-MODES="${H2SPEC_MODES:-h2c tls}"
+MODES="${H2SPEC_MODES:-h2c tls h2c-streams1}"
 STRICT="${H2SPEC_STRICT:-1}"
 
 if ! command -v "$H2SPEC" >/dev/null 2>&1; then
@@ -73,6 +75,10 @@ for mode in $MODES; do
       start_server
       args=()
       ;;
+    h2c-streams1)
+      start_server --h2-max-streams 1
+      args=()
+      ;;
     tls)
       openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
         -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 \
@@ -81,7 +87,7 @@ for mode in $MODES; do
       args=(--tls --insecure)
       ;;
     *)
-      echo "h2spec: unknown mode $mode (want h2c or tls)" >&2
+      echo "h2spec: unknown mode $mode (want h2c, tls, or h2c-streams1)" >&2
       exit 2
       ;;
   esac
