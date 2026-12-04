@@ -1,12 +1,21 @@
-//! Tokio accept loop: TLS ALPN, h2c prior knowledge, and HTTP/1.1.
+//! Accept loops: TLS ALPN, h2c prior knowledge, and HTTP/1.1.
+//!
+//! The server runs thread-per-core: `Config::workers` OS threads, each
+//! with its own single-threaded Tokio runtime and `LocalSet`, accepting
+//! on its own `SO_REUSEPORT` socket bound to the same address. The
+//! kernel spreads new connections across the sockets, and a connection
+//! stays on the thread that accepted it, so there is no cross-thread
+//! task stealing or wakeup on the request path.
 
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
+use socket2::{Domain, Protocol, Socket, Type};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{mpsc, watch};
 use tokio_rustls::TlsAcceptor;
 
 use crate::book::Cfg as BookCfg;
@@ -17,7 +26,8 @@ use crate::tls::ServerTls;
 use crate::ws::WsHandler;
 
 /// Server configuration. Defaults match muro-http (`port` 8080, 5 s idle,
-/// 8 MiB max body, 100 concurrent HTTP/2 streams).
+/// 8 MiB max body, 100 concurrent HTTP/2 streams). `workers` 0 means
+/// `TOKIO_WORKER_THREADS` if set, else the available parallelism.
 #[derive(Clone, Debug)]
 pub struct Config {
     pub bind: String,
@@ -27,6 +37,7 @@ pub struct Config {
     pub max_streams: i32,
     pub http2: bool,
     pub tls: Option<TlsConfig>,
+    pub workers: usize,
 }
 
 /// TLS is configured separately so a `Config` stays serialisable.
@@ -51,30 +62,98 @@ impl Default for Config {
             max_streams: DEFAULT_STREAMS,
             http2: true,
             tls: None,
+            workers: 0,
         }
+    }
+}
+
+impl Config {
+    /// The number of accept workers this configuration runs.
+    pub fn worker_count(&self) -> usize {
+        if self.workers > 0 {
+            return self.workers;
+        }
+        std::env::var("TOKIO_WORKER_THREADS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+            .filter(|&n: &usize| n > 0)
+            .or_else(|| std::thread::available_parallelism().ok().map(|n| n.get()))
+            .unwrap_or(1)
     }
 }
 
 /// A bound listener and the address it is listening on (including when
 /// `port` was 0).
 pub struct Listener {
-    listener: TcpListener,
+    listener: std::net::TcpListener,
+    reuse_port: bool,
     pub local_addr: SocketAddr,
 }
 
 impl Listener {
     pub async fn bind(cfg: &Config) -> io::Result<Self> {
-        let listener = TcpListener::bind((cfg.bind.as_str(), cfg.port)).await?;
-        let local_addr = listener.local_addr()?;
-        Ok(Self {
-            listener,
-            local_addr,
-        })
+        let reuse_port = cfg.worker_count() > 1;
+        let mut last_err = None;
+        for addr in tokio::net::lookup_host((cfg.bind.as_str(), cfg.port)).await? {
+            match bind_socket(addr, reuse_port) {
+                Ok(listener) => {
+                    let local_addr = listener.local_addr()?;
+                    return Ok(Self {
+                        listener,
+                        reuse_port,
+                        local_addr,
+                    });
+                }
+                Err(e) => last_err = Some(e),
+            }
+        }
+        Err(last_err.unwrap_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "could not resolve to any address",
+            )
+        }))
     }
 
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
     }
+
+    /// One listening socket per worker. With `SO_REUSEPORT` each worker
+    /// binds its own socket to the same address; otherwise (or if that
+    /// bind fails) workers share duplicates of this one.
+    fn split(self, workers: usize) -> io::Result<Vec<std::net::TcpListener>> {
+        let mut sockets = Vec::with_capacity(workers);
+        for _ in 1..workers {
+            let socket = if self.reuse_port {
+                bind_socket(self.local_addr, true).or_else(|_| self.listener.try_clone())
+            } else {
+                self.listener.try_clone()
+            };
+            sockets.push(socket?);
+        }
+        sockets.insert(0, self.listener);
+        Ok(sockets)
+    }
+}
+
+/// A non-blocking listening socket, like `tokio::net::TcpListener::bind`
+/// (`SO_REUSEADDR`, backlog 1024), optionally with `SO_REUSEPORT`.
+fn bind_socket(addr: SocketAddr, reuse_port: bool) -> io::Result<std::net::TcpListener> {
+    let socket = Socket::new(Domain::for_address(addr), Type::STREAM, Some(Protocol::TCP))?;
+    #[cfg(unix)]
+    {
+        socket.set_reuse_address(true)?;
+        if reuse_port {
+            socket.set_reuse_port(true)?;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = reuse_port;
+    socket.set_nonblocking(true)?;
+    socket.bind(&addr.into())?;
+    socket.listen(1024)?;
+    Ok(socket.into())
 }
 
 /// Bind and serve until the process is cancelled. Prints
@@ -122,19 +201,80 @@ async fn serve_inner<H: Handler, W: WsHandler>(
     handler: H,
     ws: Option<W>,
 ) -> io::Result<()> {
+    let workers = cfg.worker_count();
+    let sockets = listener.split(workers)?;
     let cfg = Arc::new(cfg);
     let acceptor = cfg.tls.as_ref().map(|t| TlsAcceptor::from(t.inner.inner()));
-    loop {
-        let (stream, peer) = listener.listener.accept().await?;
-        let cfg = Arc::clone(&cfg);
-        let handler = handler.clone();
-        let acceptor = acceptor.clone();
-        let ws = ws.clone();
-        tokio::spawn(async move {
-            if let Err(e) = handle_conn(stream, peer, cfg, handler, ws, acceptor).await {
-                let _ = e;
+    // Dropping this future drops `stop`, which ends every worker.
+    let (stop, stopped) = watch::channel(());
+    let (exit_tx, mut exit_rx) = mpsc::unbounded_channel();
+    for (i, socket) in sockets.into_iter().enumerate() {
+        let worker = Worker {
+            socket,
+            cfg: Arc::clone(&cfg),
+            handler: handler.clone(),
+            ws: ws.clone(),
+            acceptor: acceptor.clone(),
+            stopped: stopped.clone(),
+        };
+        let exit_tx = exit_tx.clone();
+        std::thread::Builder::new()
+            .name(format!("muro-http-{i}"))
+            .spawn(move || {
+                let _ = exit_tx.send(worker.run());
+            })?;
+    }
+    drop(exit_tx);
+    // Workers accept until stopped, so the first one to exit ends the
+    // server with its result (an accept error, or a panic).
+    let result = exit_rx
+        .recv()
+        .await
+        .unwrap_or_else(|| Err(io::Error::other("server worker panicked")));
+    drop(stop);
+    result
+}
+
+/// One accept worker: a thread with a single-threaded runtime.
+struct Worker<H, W> {
+    socket: std::net::TcpListener,
+    cfg: Arc<Config>,
+    handler: H,
+    ws: Option<W>,
+    acceptor: Option<TlsAcceptor>,
+    stopped: watch::Receiver<()>,
+}
+
+impl<H: Handler, W: WsHandler> Worker<H, W> {
+    fn run(self) -> io::Result<()> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let local = tokio::task::LocalSet::new();
+        local.block_on(&rt, self.accept_loop())
+    }
+
+    async fn accept_loop(mut self) -> io::Result<()> {
+        let listener = TcpListener::from_std(self.socket)?;
+        loop {
+            tokio::select! {
+                accepted = listener.accept() => {
+                    let (stream, peer) = accepted?;
+                    let conn = handle_conn(
+                        stream,
+                        peer,
+                        Arc::clone(&self.cfg),
+                        self.handler.clone(),
+                        self.ws.clone(),
+                        self.acceptor.clone(),
+                    );
+                    tokio::task::spawn_local(async move {
+                        let _ = conn.await;
+                    });
+                }
+                _ = self.stopped.changed() => return Ok(()),
             }
-        });
+        }
     }
 }
 

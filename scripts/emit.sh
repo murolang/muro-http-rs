@@ -108,5 +108,25 @@ for path in sorted((root / "src" / "protocol").glob("*.rs")) + [root / "src" / "
 print("rewrote headers:", ", ".join(replacements) or "(none)")
 PY
 
+# Byte and string views are reference-counted with `Rc`, not `Arc`. The
+# emitted folds clone a view for every byte they visit, and an `Arc`
+# clone is an atomic read-modify-write. The host keeps each connection
+# on the worker thread that accepted it (a `LocalSet`), so these values
+# never cross threads. `Nat`, `Erased`, and `Stream` stay `Arc`.
+python3 - "${ROOT}/src/muro_rt.rs" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+start = text.index("// `Grown` is the buffer `muro__bytes_cat` writes.")
+note = (
+    "// muro-http-rs (scripts/emit.sh): byte and string views below use `Rc`,\n"
+    "// not `Arc`; the host keeps them on one thread, and the emitted folds\n"
+    "// clone a view per byte.\n"
+)
+tail = text[start:].replace("::std::sync::Arc", "::std::rc::Rc")
+assert "::std::rc::Rc<[u8]>" in tail, "muro_rt layout changed; update emit.sh"
+path.write_text(text[:start] + note + tail)
+PY
+
 echo "wrote src/muro_rt.rs and src/protocol/*.rs"
 wc -l "${ROOT}/src/muro_rt.rs" "${ROOT}/src/protocol"/*.rs

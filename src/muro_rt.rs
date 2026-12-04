@@ -319,14 +319,17 @@ pub struct muro__Stream {
     >,
 }
 
+// muro-http-rs (scripts/emit.sh): byte and string views below use `Rc`,
+// not `Arc`; the host keeps them on one thread, and the emitted folds
+// clone a view per byte.
 // `Grown` is the buffer `muro__bytes_cat` writes. A view that holds the only
 // share of it, from its start, grows it in place. Every other view
 // copies, so a buffer another view reads is never written.
 #[derive(::std::clone::Clone)]
 pub enum muro__bytes_buf {
     Static(&'static [u8]),
-    Shared(::std::sync::Arc<[u8]>),
-    Grown(::std::sync::Arc<::std::vec::Vec<u8>>),
+    Shared(::std::rc::Rc<[u8]>),
+    Grown(::std::rc::Rc<::std::vec::Vec<u8>>),
 }
 
 #[derive(::std::clone::Clone)]
@@ -387,7 +390,7 @@ pub fn muro__slice_static(b: &'static [u8]) -> muro__slice {
     }
 }
 
-pub fn muro__slice_shared(b: ::std::sync::Arc<[u8]>) -> muro__slice {
+pub fn muro__slice_shared(b: ::std::rc::Rc<[u8]>) -> muro__slice {
     let n = b.len();
     muro__slice {
         buf: muro__bytes_buf::Shared(b),
@@ -400,7 +403,7 @@ pub fn muro__slice_of(b: &[u8]) -> muro__slice {
     if b.is_empty() {
         muro__slice_empty()
     } else {
-        muro__slice_shared(::std::sync::Arc::from(b))
+        muro__slice_shared(::std::rc::Rc::from(b))
     }
 }
 
@@ -435,7 +438,7 @@ pub fn muro__bytes_cat(a: muro__slice, b: muro__slice) -> muro__slice {
     if let muro__bytes_buf::Grown(mut g) = buf {
         if off == 0 {
             // `b` cannot view this buffer here: it would hold a share.
-            if let ::std::option::Option::Some(v) = ::std::sync::Arc::get_mut(&mut g) {
+            if let ::std::option::Option::Some(v) = ::std::rc::Rc::get_mut(&mut g) {
                 v.truncate(an);
                 v.extend_from_slice(b.as_bytes());
                 return muro__slice {
@@ -460,7 +463,7 @@ pub fn muro__bytes_fresh(a: &[u8], b: &[u8], n: usize) -> muro__slice {
     v.extend_from_slice(a);
     v.extend_from_slice(b);
     muro__slice {
-        buf: muro__bytes_buf::Grown(::std::sync::Arc::new(v)),
+        buf: muro__bytes_buf::Grown(::std::rc::Rc::new(v)),
         off: 0,
         n: n,
     }
@@ -520,7 +523,7 @@ pub fn muro__slice_pop(s: &mut muro__slice) -> ::std::option::Option<u8> {
 #[derive(::std::clone::Clone)]
 pub enum muro__str_buf {
     Static(&'static str),
-    Shared(::std::sync::Arc<str>),
+    Shared(::std::rc::Rc<str>),
 }
 
 #[derive(::std::clone::Clone)]
@@ -585,7 +588,7 @@ pub fn muro__str_static(s: &'static str) -> muro__str {
     }
 }
 
-pub fn muro__str_shared(s: ::std::sync::Arc<str>) -> muro__str {
+pub fn muro__str_shared(s: ::std::rc::Rc<str>) -> muro__str {
     muro__str {
         buf: muro__str_buf::Shared(s),
     }
@@ -595,7 +598,7 @@ pub fn muro__str_of(s: &str) -> muro__str {
     if s.is_empty() {
         muro__str_empty()
     } else {
-        muro__str_shared(::std::sync::Arc::from(s))
+        muro__str_shared(::std::rc::Rc::from(s))
     }
 }
 
@@ -614,7 +617,7 @@ pub fn muro__str_cat(a: muro__str, b: muro__str) -> muro__str {
     let mut s = ::std::string::String::with_capacity(n);
     s.push_str(a.as_str());
     s.push_str(b.as_str());
-    muro__str_shared(::std::sync::Arc::from(s))
+    muro__str_shared(::std::rc::Rc::from(s))
 }
 
 // Counts Unicode scalars. A `muro__str` holds a `str`, so it is well-formed UTF-8.
@@ -624,6 +627,6 @@ pub fn muro__str_len(s: muro__str) -> muro__Nat {
 pub fn muro__str_bytes(s: muro__str) -> muro__slice {
     match s.buf {
         muro__str_buf::Static(t) => muro__slice_static(t.as_bytes()),
-        muro__str_buf::Shared(t) => muro__slice_shared(::std::sync::Arc::<[u8]>::from(t)),
+        muro__str_buf::Shared(t) => muro__slice_shared(::std::rc::Rc::<[u8]>::from(t)),
     }
 }

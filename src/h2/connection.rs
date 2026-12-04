@@ -8,7 +8,7 @@ use crate::date::imf_fixdate;
 use crate::h2::err_word;
 use crate::h2::headers::{self, Table};
 use crate::handler::{Handler, Header, Request, drop_hop_header};
-use crate::muro_rt::muro__slice_of;
+use crate::muro_rt::{muro__slice, muro__slice_of, muro__slice_sub};
 use crate::protocol::h2::{
     self, Class, ErrCode, Event, Fault, FrameType, Preface, Role, StreamState,
 };
@@ -241,21 +241,39 @@ impl<H: Handler> Connection<H> {
         if self.goaway { Err(()) } else { rc }
     }
 
+    /// Parse every complete frame buffered in `inp`.
+    ///
+    /// The books read one shared snapshot of the buffer per pass: each
+    /// frame is a `muro__slice_sub` view at the read cursor, so a pass
+    /// over many small frames (`-m 100` multiplexing) copies the buffer
+    /// once instead of once per frame. The consumed prefix is dropped
+    /// once, at the end of the pass.
     fn process_in(&mut self) -> Result<(), ()> {
+        let snap = muro__slice_of(&self.inp);
+        let mut at = 0;
+        let rc = self.process_frames(&snap, &mut at);
+        self.inp.drain(..at.min(self.inp.len()));
+        rc
+    }
+
+    fn process_frames(&mut self, snap: &muro__slice, at: &mut usize) -> Result<(), ()> {
+        let total = snap.len();
         let mut guard = 0u32;
         while !self.goaway && self.out.len() < OUT_PAUSE && guard < 100_000 {
             guard += 1;
+            let rest = total - *at;
             if self.skip > 0 {
-                let n = self.skip.min(self.inp.len());
-                self.consume_in(n);
+                let n = self.skip.min(rest);
+                *at += n;
                 self.skip -= n;
-                if self.skip > 0 || self.inp.is_empty() {
+                if self.skip > 0 || *at == total {
                     return Ok(());
                 }
                 continue;
             }
+            let view = muro__slice_sub(snap.clone(), *at as u64, rest as u64);
             if !self.preface_ok {
-                let pre = h2::checkPreface(muro__slice_of(&self.inp));
+                let pre = h2::checkPreface(view);
                 if pre == Preface::prefacePartial {
                     return Ok(());
                 }
@@ -263,7 +281,7 @@ impl<H: Handler> Connection<H> {
                     self.goaway_code(err_word(ErrCode::protocolError));
                     return Err(());
                 }
-                self.consume_in(h2::prefaceLen() as usize);
+                *at += (h2::prefaceLen() as usize).min(rest);
                 self.preface_ok = true;
                 if !self.conn_wu_sent {
                     self.conn_wu_sent = true;
@@ -273,12 +291,11 @@ impl<H: Handler> Connection<H> {
                 }
                 continue;
             }
-            if self.inp.len() < 9 {
+            if rest < 9 {
                 return Ok(());
             }
-            let sl = muro__slice_of(&self.inp);
             let v = h2::checkFrame(
-                sl.clone(),
+                view.clone(),
                 self.our_max_frame,
                 Role::roleServer,
                 self.expect,
@@ -287,11 +304,12 @@ impl<H: Handler> Connection<H> {
             if cls == Class::clsMore {
                 return Ok(());
             }
-            let len = h2::hdrLen(sl.clone());
-            let ty = h2::hdrType(sl.clone());
-            let flags = h2::hdrFlags(sl.clone());
-            let sid = h2::hdrSid(sl);
-            if self.inp.len() < 9 + len as usize {
+            let len = h2::hdrLen(view.clone());
+            let ty = h2::hdrType(view.clone());
+            let flags = h2::hdrFlags(view.clone());
+            let sid = h2::hdrSid(view.clone());
+            let frame_len = 9 + len as usize;
+            if rest < frame_len {
                 if cls == Class::clsConn {
                     self.goaway_code(err_word(h2::codeOf(v)));
                     return Err(());
@@ -310,34 +328,37 @@ impl<H: Handler> Connection<H> {
                     } else if sid != 0 {
                         self.emit_rst(sid, code);
                     }
-                    self.skip = (9 + len as usize) - self.inp.len();
-                    self.consume_in(self.inp.len());
+                    self.skip = frame_len - rest;
+                    *at = total;
                     return Ok(());
                 }
                 return Ok(());
             }
             let ecode = h2::codeOf(v);
-            if self.handle_frame(len, ty, flags, sid, cls, ecode).is_err() {
+            let payload = &view.as_bytes()[9..frame_len];
+            if self
+                .handle_frame(ty, flags, sid, cls, ecode, payload)
+                .is_err()
+            {
                 return Err(());
             }
             if !self.goaway {
                 self.expect = h2::nextExpect(ty, flags, sid, self.expect);
             }
-            self.consume_in(9 + len as usize);
+            *at += frame_len;
         }
         if self.goaway { Err(()) } else { Ok(()) }
     }
 
     fn handle_frame(
         &mut self,
-        len: u64,
         ty: u64,
         flags: u64,
         sid: u64,
         cls: Class,
         ecode: ErrCode,
+        payload: &[u8],
     ) -> Result<(), ()> {
-        let payload = self.inp[9..9 + len as usize].to_vec();
         if !self.saw_settings && (ty != typ(FrameType::ftSettings) || flags & h2::flagAck() != 0) {
             self.goaway_code(err_word(ErrCode::protocolError));
             return Err(());
@@ -374,18 +395,18 @@ impl<H: Handler> Connection<H> {
             }
             if headers && let Some(i) = self.find_stream(sid) {
                 self.streams[i].block_drop = true;
-                return self.take_hdr_frag(i, flags, &payload, true);
+                return self.take_hdr_frag(i, flags, payload, true);
             }
             return Ok(());
         }
         if ty == typ(FrameType::ftSettings) {
-            return self.on_settings(&payload, flags);
+            return self.on_settings(payload, flags);
         }
         if ty == typ(FrameType::ftPing) {
             if flags & h2::flagAck() != 0 {
                 return Ok(());
             }
-            self.put_frame(8, typ(FrameType::ftPing), h2::flagAck(), 0, &payload);
+            self.put_frame(8, typ(FrameType::ftPing), h2::flagAck(), 0, payload);
             return Ok(());
         }
         if ty == typ(FrameType::ftGoaway) {
@@ -441,9 +462,9 @@ impl<H: Handler> Connection<H> {
                 }
             }
         } else if ty == typ(FrameType::ftHeaders) {
-            self.on_headers_ok(flags, sid, &payload)
+            self.on_headers_ok(flags, sid, payload)
         } else if ty == typ(FrameType::ftContinuation) {
-            self.on_cont(flags, sid, &payload)
+            self.on_cont(flags, sid, payload)
         } else if ty == typ(FrameType::ftData) {
             let recv = self.state_recv(ty, flags, sid);
             if recv == Recv::Conn {
@@ -451,7 +472,7 @@ impl<H: Handler> Connection<H> {
             }
             if recv == Recv::Stream {
                 let code = self.last_fault;
-                let rc = self.on_data(sid, flags, &payload);
+                let rc = self.on_data(sid, flags, payload);
                 if self.goaway {
                     return Err(());
                 }
@@ -462,7 +483,7 @@ impl<H: Handler> Connection<H> {
                 }
                 return rc;
             }
-            self.on_data(sid, flags, &payload)
+            self.on_data(sid, flags, payload)
         } else if ty == typ(FrameType::ftRstStream) {
             if self.state_recv(ty, flags, sid) == Recv::Conn {
                 return Err(());
@@ -982,9 +1003,9 @@ impl<H: Handler> Connection<H> {
                 } else {
                     typ(FrameType::ftContinuation)
                 };
-                let payload = self.streams[i].resp_block[off..off + n].to_vec();
-                let sid = self.streams[i].id;
-                self.put_frame(n as u64, ty, flags, sid, &payload);
+                let stream = &self.streams[i];
+                let payload = &stream.resp_block[off..off + n];
+                put_frame(&mut self.out, n as u64, ty, flags, stream.id, payload);
                 self.streams[i].resp_block_off += n;
                 self.streams[i].resp_hdr_sent = true;
             }
@@ -1029,9 +1050,16 @@ impl<H: Handler> Connection<H> {
             self.streams[i].send_win = h2sem::acctStream(a);
             let flags = if last { h2::flagEndStream() } else { 0 };
             let off = self.streams[i].resp_body_off;
-            let payload = self.streams[i].resp_body[off..off + room as usize].to_vec();
-            let sid = self.streams[i].id;
-            self.put_frame(room, typ(FrameType::ftData), flags, sid, &payload);
+            let stream = &self.streams[i];
+            let payload = &stream.resp_body[off..off + room as usize];
+            put_frame(
+                &mut self.out,
+                room,
+                typ(FrameType::ftData),
+                flags,
+                stream.id,
+                payload,
+            );
             self.streams[i].resp_body_off += room as usize;
             if last {
                 self.streams[i].resp_ready = false;
@@ -1245,19 +1273,21 @@ impl<H: Handler> Connection<H> {
     }
 
     fn put_frame(&mut self, len: u64, ty: u64, flags: u64, sid: u64, payload: &[u8]) {
-        let mut hdr = [0u8; 9];
-        for i in 0..9u64 {
-            hdr[i as usize] = h2::encOctet(len, ty, flags, sid, i);
-        }
-        self.out.extend_from_slice(&hdr);
-        if len > 0 {
-            self.out.extend_from_slice(&payload[..len as usize]);
-        }
+        put_frame(&mut self.out, len, ty, flags, sid, payload);
     }
+}
 
-    fn consume_in(&mut self, n: usize) {
-        let n = n.min(self.inp.len());
-        self.inp.drain(..n);
+/// Append one frame (book-encoded 9-octet header, then payload) to `out`.
+/// A free function so callers can borrow the payload from a stream while
+/// writing into the connection's output buffer.
+fn put_frame(out: &mut Vec<u8>, len: u64, ty: u64, flags: u64, sid: u64, payload: &[u8]) {
+    let mut hdr = [0u8; 9];
+    for (i, octet) in (0..9u64).zip(hdr.iter_mut()) {
+        *octet = h2::encOctet(len, ty, flags, sid, i);
+    }
+    out.extend_from_slice(&hdr);
+    if len > 0 {
+        out.extend_from_slice(&payload[..len as usize]);
     }
 }
 
