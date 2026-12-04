@@ -3,7 +3,13 @@
 Versions below 1.0 follow the pre-1.0 convention: a patch release is
 additive, a minor release may break.
 
-## 0.1.1
+## 0.2.0
+
+**Breaking:** `muro_rt` is a public module, and `muro__slice_eq`,
+`muro__slice_get`, `muro__str_eq`, and `muro__str_len` now take
+`&[u8]` / `&str` instead of owned `muro__slice` / `muro__str`. Callers
+that use `muro_rt` directly must pass borrowed views. Book entry points
+and the host API are unchanged.
 
 - Regenerate `src/muro_rt.rs` and `src/protocol/*.rs` with Muro 0.25.5,
   which includes the Rust slice work. A book function that only reads

@@ -136,7 +136,8 @@ PY
 
 # The compiler emits unformatted source. Format it the way the rest of
 # the crate is formatted so `cargo fmt --check` passes and regeneration
-# is a stable, reviewable diff.
+# is a stable, reviewable diff. `--edition 2024` matches Cargo.toml; use
+# the same rustfmt as `cargo fmt` (this repo has no rust-toolchain.toml).
 for f in "${ROOT}/src/muro_rt.rs" "${DEST}"/*.rs; do
   rustfmt --edition 2024 "${f}"
 done
