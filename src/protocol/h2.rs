@@ -564,17 +564,24 @@ pub fn prefaceBytes() -> muro__slice {
 }
 
 pub fn checkPreface(s: muro__slice) -> Preface {
+    muro__ref_checkPreface(&s)
+}
+
+fn muro__ref_checkPreface(s: &muro__slice) -> Preface {
     let shzus9884 = prefaceLen();
     let shzus9883 = prefaceBytes();
-    match ((s.clone().len() as u64) < shzus9884) {
+    match ((s.as_bytes().len() as u64) < shzus9884) {
         true => match (muro__slice_eq(
-            s.clone(),
-            muro__slice_sub(shzus9883, 0u64, (s.clone().len() as u64)),
+            s.as_bytes(),
+            muro__bytes_sub(shzus9883.as_bytes(), 0u64, (s.as_bytes().len() as u64)),
         )) {
             true => prefacePartial(),
             false => prefaceBad(),
         },
-        false => match (muro__slice_eq(muro__slice_sub(s.clone(), 0u64, shzus9884), shzus9883)) {
+        false => match (muro__slice_eq(
+            muro__bytes_sub(s.as_bytes(), 0u64, shzus9884),
+            shzus9883.as_bytes(),
+        )) {
             true => prefaceOk(),
             false => prefaceBad(),
         },
@@ -582,7 +589,11 @@ pub fn checkPreface(s: muro__slice) -> Preface {
 }
 
 pub fn oct(s: muro__slice, i: u64) -> u64 {
-    match (muro__slice_get(s, i)) {
+    muro__ref_oct(&s, i)
+}
+
+fn muro__ref_oct(s: &muro__slice, i: u64) -> u64 {
+    match (muro__slice_get(s.as_bytes(), i)) {
         ::std::option::Option::Some(b) => (b as u64),
         ::std::option::Option::None => 0u64,
     }
@@ -608,61 +619,97 @@ pub fn be32(a: u64, b: u64, c: u64, d: u64) -> u64 {
 }
 
 pub fn lenAt(s: muro__slice, i: u64) -> u64 {
+    muro__ref_lenAt(&s, i)
+}
+
+fn muro__ref_lenAt(s: &muro__slice, i: u64) -> u64 {
     be24(
-        oct(s.clone(), i),
-        oct(s.clone(), i.wrapping_add(1u64)),
-        oct(s.clone(), i.wrapping_add(2u64)),
+        muro__ref_oct(s, i),
+        muro__ref_oct(s, i.wrapping_add(1u64)),
+        muro__ref_oct(s, i.wrapping_add(2u64)),
     )
 }
 
 pub fn sidAt(s: muro__slice, i: u64) -> u64 {
+    muro__ref_sidAt(&s, i)
+}
+
+fn muro__ref_sidAt(s: &muro__slice, i: u64) -> u64 {
     be31(
-        oct(s.clone(), i),
-        oct(s.clone(), i.wrapping_add(1u64)),
-        oct(s.clone(), i.wrapping_add(2u64)),
-        oct(s.clone(), i.wrapping_add(3u64)),
+        muro__ref_oct(s, i),
+        muro__ref_oct(s, i.wrapping_add(1u64)),
+        muro__ref_oct(s, i.wrapping_add(2u64)),
+        muro__ref_oct(s, i.wrapping_add(3u64)),
     )
 }
 
 pub fn wordAt(s: muro__slice, i: u64) -> u64 {
+    muro__ref_wordAt(&s, i)
+}
+
+fn muro__ref_wordAt(s: &muro__slice, i: u64) -> u64 {
     be32(
-        oct(s.clone(), i),
-        oct(s.clone(), i.wrapping_add(1u64)),
-        oct(s.clone(), i.wrapping_add(2u64)),
-        oct(s.clone(), i.wrapping_add(3u64)),
+        muro__ref_oct(s, i),
+        muro__ref_oct(s, i.wrapping_add(1u64)),
+        muro__ref_oct(s, i.wrapping_add(2u64)),
+        muro__ref_oct(s, i.wrapping_add(3u64)),
     )
 }
 
 pub fn hdrLen(s: muro__slice) -> u64 {
-    lenAt(s, 0u64)
+    muro__ref_hdrLen(&s)
+}
+
+fn muro__ref_hdrLen(s: &muro__slice) -> u64 {
+    muro__ref_lenAt(s, 0u64)
 }
 
 pub fn hdrType(s: muro__slice) -> u64 {
-    oct(s, 3u64)
+    muro__ref_hdrType(&s)
+}
+
+fn muro__ref_hdrType(s: &muro__slice) -> u64 {
+    muro__ref_oct(s, 3u64)
 }
 
 pub fn hdrFlags(s: muro__slice) -> u64 {
-    oct(s, 4u64)
+    muro__ref_hdrFlags(&s)
+}
+
+fn muro__ref_hdrFlags(s: &muro__slice) -> u64 {
+    muro__ref_oct(s, 4u64)
 }
 
 pub fn hdrSid(s: muro__slice) -> u64 {
-    sidAt(s, 5u64)
+    muro__ref_hdrSid(&s)
+}
+
+fn muro__ref_hdrSid(s: &muro__slice) -> u64 {
+    muro__ref_sidAt(s, 5u64)
 }
 
 pub fn hdrRbit(s: muro__slice) -> u64 {
-    quot(oct(s, 5u64), 128u64)
+    muro__ref_hdrRbit(&s)
+}
+
+fn muro__ref_hdrRbit(s: &muro__slice) -> u64 {
+    quot(muro__ref_oct(s, 5u64), 128u64)
 }
 
 pub fn parseHeader(s: muro__slice) -> Hdr {
-    match ((s.clone().len() as u64) < headerLen()) {
+    muro__ref_parseHeader(&s)
+}
+
+fn muro__ref_parseHeader(s: &muro__slice) -> Hdr {
+    match ((s.as_bytes().len() as u64) < headerLen()) {
         true => hdr(0u64, 0u64, 0u64, 0u64, 0u64, 0u64),
         false => hdr(
             1u64,
-            hdrLen(s.clone()),
-            hdrType(s.clone()),
-            hdrFlags(s.clone()),
-            hdrSid(s.clone()),
-            hdrRbit(s.clone()),
+            muro__ref_hdrLen(s),
+            muro__ref_hdrType(s),
+            muro__ref_hdrFlags(s),
+            muro__ref_hdrSid(s),
+            muro__ref_hdrRbit(s),
         ),
     }
 }
@@ -799,8 +846,12 @@ pub fn padNeed(flags: u64) -> u64 {
 }
 
 pub fn padOver(flags: u64, p: muro__slice, len: u64, need: u64) -> bool {
+    muro__ref_padOver(flags, &p, len, need)
+}
+
+fn muro__ref_padOver(flags: u64, p: &muro__slice, len: u64, need: u64) -> bool {
     match (has(flags, flagPadded())) {
-        true => (len.wrapping_sub(need) < oct(p, 0u64)),
+        true => (len.wrapping_sub(need) < muro__ref_oct(p, 0u64)),
         false => false,
     }
 }
@@ -813,13 +864,17 @@ pub fn prioNeed(flags: u64) -> u64 {
 }
 
 pub fn checkData(len: u64, flags: u64, sid: u64, p: muro__slice) -> Verdict {
+    muro__ref_checkData(len, flags, sid, &p)
+}
+
+fn muro__ref_checkData(len: u64, flags: u64, sid: u64, p: &muro__slice) -> Verdict {
     match (isNil(sid)) {
         true => connErr(codeProtocol()),
         false => {
             let shzus9879 = padNeed(flags);
             match (len < shzus9879) {
                 true => connErr(codeFrameLen()),
-                false => match (padOver(flags, p, len, shzus9879)) {
+                false => match (muro__ref_padOver(flags, p, len, shzus9879)) {
                     true => connErr(codeProtocol()),
                     false => vOk(),
                 },
@@ -829,6 +884,10 @@ pub fn checkData(len: u64, flags: u64, sid: u64, p: muro__slice) -> Verdict {
 }
 
 pub fn checkHeaders(len: u64, flags: u64, sid: u64, p: muro__slice) -> Verdict {
+    muro__ref_checkHeaders(len, flags, sid, &p)
+}
+
+fn muro__ref_checkHeaders(len: u64, flags: u64, sid: u64, p: &muro__slice) -> Verdict {
     match (isNil(sid)) {
         true => connErr(codeProtocol()),
         false => {
@@ -837,11 +896,11 @@ pub fn checkHeaders(len: u64, flags: u64, sid: u64, p: muro__slice) -> Verdict {
             match (len < shzus9881.wrapping_add(shzus9882)) {
                 true => connErr(codeFrameLen()),
                 false => {
-                    match (padOver(flags, p.clone(), len, shzus9881.wrapping_add(shzus9882))) {
+                    match (muro__ref_padOver(flags, p, len, shzus9881.wrapping_add(shzus9882))) {
                         true => connErr(codeProtocol()),
                         false => match (wand(
                             has(flags, flagPriority()),
-                            same(sidAt(p.clone(), shzus9881), sid),
+                            same(muro__ref_sidAt(p, shzus9881), sid),
                         )) {
                             true => streamErr(codeProtocol()),
                             false => vOk(),
@@ -854,11 +913,15 @@ pub fn checkHeaders(len: u64, flags: u64, sid: u64, p: muro__slice) -> Verdict {
 }
 
 pub fn checkPriority(len: u64, sid: u64, p: muro__slice) -> Verdict {
+    muro__ref_checkPriority(len, sid, &p)
+}
+
+fn muro__ref_checkPriority(len: u64, sid: u64, p: &muro__slice) -> Verdict {
     match (isNil(sid)) {
         true => connErr(codeProtocol()),
         false => match (wnot(same(len, 5u64))) {
             true => streamErr(codeFrameLen()),
-            false => match (same(sidAt(p, 0u64), sid)) {
+            false => match (same(muro__ref_sidAt(p, 0u64), sid)) {
                 true => streamErr(codeProtocol()),
                 false => vOk(),
             },
@@ -950,13 +1013,12 @@ pub fn settingsCode(role: Role, p: muro__slice) -> u64 {
     let mut muro__s = ss(0u64, 0u64, 0u64, 0u64);
     let mut muro__s_1 = p;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_0(muro__c, muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_0(muro__c, muro__s_2, &muro__s_1, muro__s);
     }
     ssErr(muro__s)
 }
 
-fn muro__step_0(role: Role, b: u8, zur: muro__slice, acc: Ss) -> Ss {
+fn muro__step_0(role: Role, b: u8, zur: &muro__slice, acc: Ss) -> Ss {
     ssStep(role, acc, b)
 }
 
@@ -990,6 +1052,10 @@ pub fn checkSettings(len: u64, flags: u64, sid: u64, p: muro__slice, role: Role)
 }
 
 pub fn checkPush(len: u64, flags: u64, sid: u64, p: muro__slice, role: Role) -> Verdict {
+    muro__ref_checkPush(len, flags, sid, &p, role)
+}
+
+fn muro__ref_checkPush(len: u64, flags: u64, sid: u64, p: &muro__slice, role: Role) -> Verdict {
     match (role) {
         Role::roleServer => connErr(codeProtocol()),
         Role::roleClient => match (isNil(sid)) {
@@ -998,9 +1064,10 @@ pub fn checkPush(len: u64, flags: u64, sid: u64, p: muro__slice, role: Role) -> 
                 let shzus9891 = padNeed(flags);
                 match (len < shzus9891.wrapping_add(4u64)) {
                     true => connErr(codeFrameLen()),
-                    false => match (padOver(flags, p.clone(), len, shzus9891.wrapping_add(4u64))) {
+                    false => match (muro__ref_padOver(flags, p, len, shzus9891.wrapping_add(4u64)))
+                    {
                         true => connErr(codeProtocol()),
-                        false => match (isNil(sidAt(p.clone(), shzus9891))) {
+                        false => match (isNil(muro__ref_sidAt(p, shzus9891))) {
                             true => connErr(codeProtocol()),
                             false => vOk(),
                         },
@@ -1032,9 +1099,13 @@ pub fn checkGoaway(len: u64, sid: u64) -> Verdict {
 }
 
 pub fn checkWindow(len: u64, sid: u64, p: muro__slice) -> Verdict {
+    muro__ref_checkWindow(len, sid, &p)
+}
+
+fn muro__ref_checkWindow(len: u64, sid: u64, p: &muro__slice) -> Verdict {
     match (wnot(same(len, 4u64))) {
         true => connErr(codeFrameLen()),
-        false => match (wnot(isNil(sidAt(p, 0u64)))) {
+        false => match (wnot(isNil(muro__ref_sidAt(p, 0u64)))) {
             true => vOk(),
             false => {
                 let shzus9886 = codeProtocol();
@@ -1056,9 +1127,9 @@ pub fn checkContinuation(sid: u64) -> Verdict {
 
 pub fn checkBody(len: u64, ty: u64, flags: u64, sid: u64, p: muro__slice, role: Role) -> Verdict {
     match (frameTypeOf(ty)) {
-        FrameType::ftData => checkData(len, flags, sid, p),
-        FrameType::ftHeaders => checkHeaders(len, flags, sid, p),
-        FrameType::ftPriority => checkPriority(len, sid, p),
+        FrameType::ftData => muro__ref_checkData(len, flags, sid, &p),
+        FrameType::ftHeaders => muro__ref_checkHeaders(len, flags, sid, &p),
+        FrameType::ftPriority => muro__ref_checkPriority(len, sid, &p),
         FrameType::ftRstStream => checkRst(len, sid),
         FrameType::ftSettings => match (wnot(isNil(sid))) {
             true => connErr(codeProtocol()),
@@ -1079,10 +1150,10 @@ pub fn checkBody(len: u64, ty: u64, flags: u64, sid: u64, p: muro__slice, role: 
                 },
             },
         },
-        FrameType::ftPushPromise => checkPush(len, flags, sid, p, role),
+        FrameType::ftPushPromise => muro__ref_checkPush(len, flags, sid, &p, role),
         FrameType::ftPing => checkPing(len, sid),
         FrameType::ftGoaway => checkGoaway(len, sid),
-        FrameType::ftWindowUpdate => checkWindow(len, sid, p),
+        FrameType::ftWindowUpdate => muro__ref_checkWindow(len, sid, &p),
         FrameType::ftContinuation => checkContinuation(sid),
         FrameType::ftUnknown => vIgnore(),
     }
@@ -1126,7 +1197,7 @@ pub fn checkHead(
             true => overLimit(ty, sid),
             false => {
                 let shzus9880 = headerLen();
-                match ((f.clone().len() as u64) < shzus9880.wrapping_add(len)) {
+                match ((f.as_bytes().len() as u64) < shzus9880.wrapping_add(len)) {
                     true => vMore(),
                     false => checkBody(
                         len,
@@ -1143,14 +1214,14 @@ pub fn checkHead(
 }
 
 pub fn checkFrame(f: muro__slice, maxFrame: u64, role: Role, expect: u64) -> Verdict {
-    match ((f.clone().len() as u64) < headerLen()) {
+    match ((f.as_bytes().len() as u64) < headerLen()) {
         true => vMore(),
         false => checkHead(
             f.clone(),
-            hdrLen(f.clone()),
-            hdrType(f.clone()),
-            hdrFlags(f.clone()),
-            hdrSid(f.clone()),
+            muro__ref_hdrLen(&f),
+            muro__ref_hdrType(&f),
+            muro__ref_hdrFlags(&f),
+            muro__ref_hdrSid(&f),
             maxFrame,
             role,
             expect,

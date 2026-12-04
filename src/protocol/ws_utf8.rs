@@ -390,13 +390,12 @@ pub fn utf8Feed(s: Utf8, p: muro__slice) -> Utf8 {
     let mut muro__s = s;
     let mut muro__s_1 = p;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_0(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_0(muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_0(b: u8, zur: muro__slice, acc: Utf8) -> Utf8 {
+fn muro__step_0(b: u8, zur: &muro__slice, acc: Utf8) -> Utf8 {
     utf8Step(acc, b)
 }
 

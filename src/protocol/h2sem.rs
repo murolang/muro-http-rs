@@ -829,7 +829,11 @@ pub fn codeWord(e: ErrCode) -> u64 {
 }
 
 pub fn octAt(s: muro__slice, i: u64) -> u64 {
-    match (muro__slice_get(s, i)) {
+    muro__ref_octAt(&s, i)
+}
+
+fn muro__ref_octAt(s: &muro__slice, i: u64) -> u64 {
+    match (muro__slice_get(s.as_bytes(), i)) {
         ::std::option::Option::Some(b) => (b as u64),
         ::std::option::Option::None => 256u64,
     }
@@ -878,13 +882,12 @@ pub fn nameBad(n: muro__slice) -> bool {
     let mut muro__s = false;
     let mut muro__s_1 = n;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_0(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_0(muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_0(b: u8, zur: muro__slice, acc: bool) -> bool {
+fn muro__step_0(b: u8, zur: &muro__slice, acc: bool) -> bool {
     wor(acc, wnot(nameOctet((b as u64))))
 }
 
@@ -896,13 +899,12 @@ pub fn valueCharBad(v: muro__slice) -> bool {
     let mut muro__s = false;
     let mut muro__s_1 = v;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_1(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_1(muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_1(b: u8, zur: muro__slice, acc: bool) -> bool {
+fn muro__step_1(b: u8, zur: &muro__slice, acc: bool) -> bool {
     wor(acc, valueOctetBad((b as u64)))
 }
 
@@ -911,11 +913,15 @@ pub fn isWs(c: u64) -> bool {
 }
 
 pub fn valueEdgeBad(v: muro__slice) -> bool {
+    muro__ref_valueEdgeBad(&v)
+}
+
+fn muro__ref_valueEdgeBad(v: &muro__slice) -> bool {
     wor(
-        isWs(octAt(v.clone(), 0u64)),
-        isWs(octAt(
-            v.clone(),
-            (v.clone().len() as u64).wrapping_sub(1u64),
+        isWs(muro__ref_octAt(v, 0u64)),
+        isWs(muro__ref_octAt(
+            v,
+            (v.as_bytes().len() as u64).wrapping_sub(1u64),
         )),
     )
 }
@@ -923,7 +929,7 @@ pub fn valueEdgeBad(v: muro__slice) -> bool {
 pub fn valueFault(v: muro__slice) -> u64 {
     match (valueCharBad(v.clone())) {
         true => 3u64,
-        false => match (valueEdgeBad(v.clone())) {
+        false => match (muro__ref_valueEdgeBad(&v)) {
             true => 4u64,
             false => 0u64,
         },
@@ -931,43 +937,33 @@ pub fn valueFault(v: muro__slice) -> u64 {
 }
 
 pub fn isPseudoName(n: muro__slice) -> bool {
-    same(octAt(n, 0u64), 58u64)
+    muro__ref_isPseudoName(&n)
+}
+
+fn muro__ref_isPseudoName(n: &muro__slice) -> bool {
+    same(muro__ref_octAt(n, 0u64), 58u64)
 }
 
 pub fn pseudoBit(n: muro__slice) -> u64 {
-    let muro__lit: &'static [u8] = &[58, 109, 101, 116, 104, 111, 100];
-    match (muro__slice_eq(n.clone(), muro__slice_static(muro__lit))) {
+    muro__ref_pseudoBit(&n)
+}
+
+fn muro__ref_pseudoBit(n: &muro__slice) -> u64 {
+    match (muro__slice_eq(n.as_bytes(), b":method")) {
         true => 1u64,
-        false => {
-            let muro__lit_1: &'static [u8] = &[58, 115, 99, 104, 101, 109, 101];
-            match (muro__slice_eq(n.clone(), muro__slice_static(muro__lit_1))) {
-                true => 2u64,
-                false => {
-                    let muro__lit_2: &'static [u8] =
-                        &[58, 97, 117, 116, 104, 111, 114, 105, 116, 121];
-                    match (muro__slice_eq(n.clone(), muro__slice_static(muro__lit_2))) {
-                        true => 4u64,
-                        false => {
-                            let muro__lit_3: &'static [u8] = &[58, 112, 97, 116, 104];
-                            match (muro__slice_eq(n.clone(), muro__slice_static(muro__lit_3))) {
-                                true => 8u64,
-                                false => {
-                                    let muro__lit_4: &'static [u8] =
-                                        &[58, 115, 116, 97, 116, 117, 115];
-                                    match (muro__slice_eq(
-                                        n.clone(),
-                                        muro__slice_static(muro__lit_4),
-                                    )) {
-                                        true => 16u64,
-                                        false => 0u64,
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        false => match (muro__slice_eq(n.as_bytes(), b":scheme")) {
+            true => 2u64,
+            false => match (muro__slice_eq(n.as_bytes(), b":authority")) {
+                true => 4u64,
+                false => match (muro__slice_eq(n.as_bytes(), b":path")) {
+                    true => 8u64,
+                    false => match (muro__slice_eq(n.as_bytes(), b":status")) {
+                        true => 16u64,
+                        false => 0u64,
+                    },
+                },
+            },
+        },
     }
 }
 
@@ -980,24 +976,19 @@ pub fn bitStatus() -> u64 {
 }
 
 pub fn connSpecific(n: muro__slice) -> bool {
-    let muro__lit: &'static [u8] = &[99, 111, 110, 110, 101, 99, 116, 105, 111, 110];
-    let muro__lit_1: &'static [u8] = &[107, 101, 101, 112, 45, 97, 108, 105, 118, 101];
-    let muro__lit_2: &'static [u8] = &[
-        112, 114, 111, 120, 121, 45, 99, 111, 110, 110, 101, 99, 116, 105, 111, 110,
-    ];
-    let muro__lit_3: &'static [u8] = &[
-        116, 114, 97, 110, 115, 102, 101, 114, 45, 101, 110, 99, 111, 100, 105, 110, 103,
-    ];
-    let muro__lit_4: &'static [u8] = &[117, 112, 103, 114, 97, 100, 101];
+    muro__ref_connSpecific(&n)
+}
+
+fn muro__ref_connSpecific(n: &muro__slice) -> bool {
     wor(
-        muro__slice_eq(n.clone(), muro__slice_static(muro__lit)),
+        muro__slice_eq(n.as_bytes(), b"connection"),
         wor(
-            muro__slice_eq(n.clone(), muro__slice_static(muro__lit_1)),
+            muro__slice_eq(n.as_bytes(), b"keep-alive"),
             wor(
-                muro__slice_eq(n.clone(), muro__slice_static(muro__lit_2)),
+                muro__slice_eq(n.as_bytes(), b"proxy-connection"),
                 wor(
-                    muro__slice_eq(n.clone(), muro__slice_static(muro__lit_3)),
-                    muro__slice_eq(n.clone(), muro__slice_static(muro__lit_4)),
+                    muro__slice_eq(n.as_bytes(), b"transfer-encoding"),
+                    muro__slice_eq(n.as_bytes(), b"upgrade"),
                 ),
             ),
         ),
@@ -1005,34 +996,38 @@ pub fn connSpecific(n: muro__slice) -> bool {
 }
 
 pub fn teBad(n: muro__slice, v: muro__slice) -> bool {
-    let muro__lit: &'static [u8] = &[116, 101];
-    let muro__lit_1: &'static [u8] = &[116, 114, 97, 105, 108, 101, 114, 115];
+    muro__ref_teBad(&n, &v)
+}
+
+fn muro__ref_teBad(n: &muro__slice, v: &muro__slice) -> bool {
     wand(
-        muro__slice_eq(n, muro__slice_static(muro__lit)),
-        wnot(muro__slice_eq(v, muro__slice_static(muro__lit_1))),
+        muro__slice_eq(n.as_bytes(), b"te"),
+        wnot(muro__slice_eq(v.as_bytes(), b"trailers")),
     )
 }
 
 pub fn methodKind(v: muro__slice) -> u64 {
-    let muro__lit: &'static [u8] = &[67, 79, 78, 78, 69, 67, 84];
-    match (muro__slice_eq(v.clone(), muro__slice_static(muro__lit))) {
+    muro__ref_methodKind(&v)
+}
+
+fn muro__ref_methodKind(v: &muro__slice) -> u64 {
+    match (muro__slice_eq(v.as_bytes(), b"CONNECT")) {
         true => 1u64,
-        false => {
-            let muro__lit_1: &'static [u8] = &[79, 80, 84, 73, 79, 78, 83];
-            match (muro__slice_eq(v.clone(), muro__slice_static(muro__lit_1))) {
-                true => 2u64,
-                false => 3u64,
-            }
-        }
+        false => match (muro__slice_eq(v.as_bytes(), b"OPTIONS")) {
+            true => 2u64,
+            false => 3u64,
+        },
     }
 }
 
 pub fn schemeKind(v: muro__slice) -> u64 {
-    let muro__lit: &'static [u8] = &[104, 116, 116, 112];
-    let muro__lit_1: &'static [u8] = &[104, 116, 116, 112, 115];
+    muro__ref_schemeKind(&v)
+}
+
+fn muro__ref_schemeKind(v: &muro__slice) -> u64 {
     match (wor(
-        muro__slice_eq(v.clone(), muro__slice_static(muro__lit)),
-        muro__slice_eq(v.clone(), muro__slice_static(muro__lit_1)),
+        muro__slice_eq(v.as_bytes(), b"http"),
+        muro__slice_eq(v.as_bytes(), b"https"),
     )) {
         true => 1u64,
         false => 2u64,
@@ -1040,36 +1035,45 @@ pub fn schemeKind(v: muro__slice) -> u64 {
 }
 
 pub fn pathKind(v: muro__slice) -> u64 {
-    match (isNil((v.clone().len() as u64))) {
+    muro__ref_pathKind(&v)
+}
+
+fn muro__ref_pathKind(v: &muro__slice) -> u64 {
+    match (isNil((v.as_bytes().len() as u64))) {
         true => 0u64,
-        false => match (same(octAt(v.clone(), 0u64), 47u64)) {
+        false => match (same(muro__ref_octAt(v, 0u64), 47u64)) {
             true => 1u64,
-            false => {
-                let muro__lit: &'static [u8] = &[42];
-                match (muro__slice_eq(v.clone(), muro__slice_static(muro__lit))) {
-                    true => 2u64,
-                    false => 3u64,
-                }
-            }
+            false => match (muro__slice_eq(v.as_bytes(), b"*")) {
+                true => 2u64,
+                false => 3u64,
+            },
         },
     }
 }
 
 pub fn authKind(v: muro__slice) -> u64 {
-    match (isNil((v.len() as u64))) {
+    muro__ref_authKind(&v)
+}
+
+fn muro__ref_authKind(v: &muro__slice) -> u64 {
+    match (isNil((v.as_bytes().len() as u64))) {
         true => 0u64,
         false => 1u64,
     }
 }
 
 pub fn statusOk(v: muro__slice) -> bool {
+    muro__ref_statusOk(&v)
+}
+
+fn muro__ref_statusOk(v: &muro__slice) -> bool {
     wand(
-        same((v.clone().len() as u64), 3u64),
+        same((v.as_bytes().len() as u64), 3u64),
         wand(
-            isDigit(octAt(v.clone(), 0u64)),
+            isDigit(muro__ref_octAt(v, 0u64)),
             wand(
-                isDigit(octAt(v.clone(), 1u64)),
-                isDigit(octAt(v.clone(), 2u64)),
+                isDigit(muro__ref_octAt(v, 1u64)),
+                isDigit(muro__ref_octAt(v, 2u64)),
             ),
         ),
     )
@@ -1098,13 +1102,12 @@ pub fn numOf(v: muro__slice) -> Num {
     let mut muro__s = num(1u64, 0u64);
     let mut muro__s_1 = v;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_2(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_2(muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_2(b: u8, zur: muro__slice, acc: Num) -> Num {
+fn muro__step_2(b: u8, zur: &muro__slice, acc: Num) -> Num {
     numPush(acc, b)
 }
 
@@ -1121,7 +1124,7 @@ pub fn numVal(r: Num) -> u64 {
 }
 
 pub fn lengthOk(v: muro__slice) -> u64 {
-    match (isNil((v.clone().len() as u64))) {
+    match (isNil((v.as_bytes().len() as u64))) {
         true => 0u64,
         false => numOk(numOf(v.clone())),
     }
@@ -1213,12 +1216,26 @@ pub fn notePseudoWords(
     bit: u64,
     v: muro__slice,
 ) -> Hs {
+    muro__ref_notePseudoWords(seen, meth, scheme, path, auth, hasLen, len, bit, &v)
+}
+
+fn muro__ref_notePseudoWords(
+    seen: u64,
+    meth: u64,
+    scheme: u64,
+    path: u64,
+    auth: u64,
+    hasLen: u64,
+    len: u64,
+    bit: u64,
+    v: &muro__slice,
+) -> Hs {
     let shzus12242 = or64(seen, bit);
     match (same(bit, 1u64)) {
         true => hs(
             0u64,
             shzus12242,
-            methodKind(v),
+            muro__ref_methodKind(v),
             scheme,
             path,
             auth,
@@ -1230,7 +1247,7 @@ pub fn notePseudoWords(
                 0u64,
                 shzus12242,
                 meth,
-                schemeKind(v),
+                muro__ref_schemeKind(v),
                 path,
                 auth,
                 hasLen,
@@ -1243,7 +1260,7 @@ pub fn notePseudoWords(
                     meth,
                     scheme,
                     path,
-                    authKind(v),
+                    muro__ref_authKind(v),
                     hasLen,
                     len,
                 ),
@@ -1253,7 +1270,7 @@ pub fn notePseudoWords(
                         shzus12242,
                         meth,
                         scheme,
-                        pathKind(v),
+                        muro__ref_pathKind(v),
                         auth,
                         hasLen,
                         len,
@@ -1266,9 +1283,13 @@ pub fn notePseudoWords(
 }
 
 pub fn notePseudo(st: Hs, bit: u64, v: muro__slice) -> Hs {
+    muro__ref_notePseudo(st, bit, &v)
+}
+
+fn muro__ref_notePseudo(st: Hs, bit: u64, v: &muro__slice) -> Hs {
     match (st) {
         Hs::hs(fault, seen, meth, scheme, path, auth, hasLen, len) => {
-            notePseudoWords(seen, meth, scheme, path, auth, hasLen, len, bit, v)
+            muro__ref_notePseudoWords(seen, meth, scheme, path, auth, hasLen, len, bit, v)
         }
     }
 }
@@ -1282,15 +1303,19 @@ pub fn roleBad(m: Mode, bit: u64) -> bool {
 }
 
 pub fn pseudoKnown(m: Mode, st: Hs, bit: u64, v: muro__slice) -> Hs {
+    muro__ref_pseudoKnown(m, st, bit, &v)
+}
+
+fn muro__ref_pseudoKnown(m: Mode, st: Hs, bit: u64, v: &muro__slice) -> Hs {
     match (isNil(bit)) {
         true => setFault(st, 7u64),
         false => match (roleBad(m, bit)) {
             true => setFault(st, 8u64),
             false => match (has(hsSeen(st), bit)) {
                 true => setFault(st, 9u64),
-                false => match (wand(same(bit, bitStatus()), wnot(statusOk(v.clone())))) {
+                false => match (wand(same(bit, bitStatus()), wnot(muro__ref_statusOk(v)))) {
                     true => setFault(st, 15u64),
-                    false => notePseudo(st, bit, v.clone()),
+                    false => muro__ref_notePseudo(st, bit, v),
                 },
             },
         },
@@ -1298,16 +1323,24 @@ pub fn pseudoKnown(m: Mode, st: Hs, bit: u64, v: muro__slice) -> Hs {
 }
 
 pub fn lateGate(late: bool, m: Mode, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
+    muro__ref_lateGate(late, m, st, &n, &v)
+}
+
+fn muro__ref_lateGate(late: bool, m: Mode, st: Hs, n: &muro__slice, v: &muro__slice) -> Hs {
     match (late) {
         true => setFault(st, 5u64),
-        false => pseudoKnown(m, st, pseudoBit(n), v),
+        false => muro__ref_pseudoKnown(m, st, muro__ref_pseudoBit(n), v),
     }
 }
 
 pub fn pseudoStep(m: Mode, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
+    muro__ref_pseudoStep(m, st, &n, &v)
+}
+
+fn muro__ref_pseudoStep(m: Mode, st: Hs, n: &muro__slice, v: &muro__slice) -> Hs {
     match (m) {
-        Mode::mRequest => lateGate(has(hsSeen(st), bitRegular()), mRequest(), st, n, v),
-        Mode::mResponse => lateGate(has(hsSeen(st), bitRegular()), mResponse(), st, n, v),
+        Mode::mRequest => muro__ref_lateGate(has(hsSeen(st), bitRegular()), mRequest(), st, n, v),
+        Mode::mResponse => muro__ref_lateGate(has(hsSeen(st), bitRegular()), mResponse(), st, n, v),
         Mode::mTrailer => setFault(st, 6u64),
     }
 }
@@ -1322,7 +1355,7 @@ pub fn noteLengthWords(
     len: u64,
     v: muro__slice,
 ) -> Hs {
-    match (isNil(match (isNil((v.clone().len() as u64))) {
+    match (isNil(match (isNil((v.as_bytes().len() as u64))) {
         true => 0u64,
         false => numOk(numOf(v.clone())),
     })) {
@@ -1347,7 +1380,7 @@ pub fn noteLength(st: Hs, v: muro__slice) -> Hs {
             let authzus1743 = auth;
             let hasLenzus1744 = hasLen;
             let lenzus1745 = len;
-            match (isNil(match (isNil((v.clone().len() as u64))) {
+            match (isNil(match (isNil((v.as_bytes().len() as u64))) {
                 true => 0u64,
                 false => numOk(numOf(v.clone())),
             })) {
@@ -1432,7 +1465,7 @@ pub fn lengthGate(isLen: bool, st: Hs, v: muro__slice) -> Hs {
                     let authzus1897 = authzus1868;
                     let hasLenzus1898 = hasLenzus1869;
                     let lenzus1899 = lenzus1870;
-                    match (isNil(match (isNil((v.clone().len() as u64))) {
+                    match (isNil(match (isNil((v.as_bytes().len() as u64))) {
                         true => 0u64,
                         false => numOk(numOf(v.clone())),
                     })) {
@@ -1483,14 +1516,15 @@ pub fn lengthGate(isLen: bool, st: Hs, v: muro__slice) -> Hs {
 }
 
 pub fn teGate(bad: bool, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
+    muro__ref_teGate(bad, st, &n, v)
+}
+
+fn muro__ref_teGate(bad: bool, st: Hs, n: &muro__slice, v: muro__slice) -> Hs {
     let shzus12254 = markRegular(st);
     match (bad) {
         true => setFault(shzus12254, 11u64),
         false => {
-            let muro__lit: &'static [u8] = &[
-                99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104,
-            ];
-            let isLenzus2051 = muro__slice_eq(n, muro__slice_static(muro__lit));
+            let isLenzus2051 = muro__slice_eq(n.as_bytes(), b"content-length");
             match (isLenzus2051) {
                 true => {
                     let stzus2086 = shzus12254;
@@ -1512,7 +1546,7 @@ pub fn teGate(bad: bool, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
                             let authzus2122 = authzus2093;
                             let hasLenzus2123 = hasLenzus2094;
                             let lenzus2124 = lenzus2095;
-                            match (isNil(match (isNil((v.clone().len() as u64))) {
+                            match (isNil(match (isNil((v.as_bytes().len() as u64))) {
                                 true => 0u64,
                                 false => numOk(numOf(v.clone())),
                             })) {
@@ -1565,18 +1599,19 @@ pub fn teGate(bad: bool, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
 }
 
 pub fn connGate(bad: bool, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
+    muro__ref_connGate(bad, st, &n, v)
+}
+
+fn muro__ref_connGate(bad: bool, st: Hs, n: &muro__slice, v: muro__slice) -> Hs {
     let shzus12256 = markRegular(st);
     match (bad) {
         true => setFault(shzus12256, 10u64),
         false => {
-            let badzus2284 = teBad(n.clone(), v.clone());
+            let badzus2284 = muro__ref_teBad(n, &v);
             match (badzus2284) {
                 true => setFault(shzus12256, 11u64),
                 false => {
-                    let muro__lit: &'static [u8] = &[
-                        99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104,
-                    ];
-                    let isLenzus2344 = muro__slice_eq(n.clone(), muro__slice_static(muro__lit));
+                    let isLenzus2344 = muro__slice_eq(n.as_bytes(), b"content-length");
                     match (isLenzus2344) {
                         true => {
                             let stzus2379 = shzus12256;
@@ -1598,7 +1633,7 @@ pub fn connGate(bad: bool, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
                                     let authzus2415 = authzus2386;
                                     let hasLenzus2416 = hasLenzus2387;
                                     let lenzus2417 = lenzus2388;
-                                    match (isNil(match (isNil((v.clone().len() as u64))) {
+                                    match (isNil(match (isNil((v.as_bytes().len() as u64))) {
                                         true => 0u64,
                                         false => numOk(numOf(v.clone())),
                                     })) {
@@ -1653,23 +1688,23 @@ pub fn connGate(bad: bool, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
 }
 
 pub fn nameGate(bad: bool, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
+    muro__ref_nameGate(bad, st, &n, v)
+}
+
+fn muro__ref_nameGate(bad: bool, st: Hs, n: &muro__slice, v: muro__slice) -> Hs {
     match (bad) {
         true => setFault(st, 2u64),
         false => {
             let shzus12258 = markRegular(st);
-            let badzus2563 = connSpecific(n.clone());
+            let badzus2563 = muro__ref_connSpecific(n);
             match (badzus2563) {
                 true => setFault(shzus12258, 10u64),
                 false => {
-                    let badzus2627 = teBad(n.clone(), v.clone());
+                    let badzus2627 = muro__ref_teBad(n, &v);
                     match (badzus2627) {
                         true => setFault(shzus12258, 11u64),
                         false => {
-                            let muro__lit: &'static [u8] = &[
-                                99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104,
-                            ];
-                            let isLenzus2687 =
-                                muro__slice_eq(n.clone(), muro__slice_static(muro__lit));
+                            let isLenzus2687 = muro__slice_eq(n.as_bytes(), b"content-length");
                             match (isLenzus2687) {
                                 true => {
                                     let stzus2722 = shzus12258;
@@ -1691,10 +1726,12 @@ pub fn nameGate(bad: bool, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
                                             let authzus2758 = authzus2729;
                                             let hasLenzus2759 = hasLenzus2730;
                                             let lenzus2760 = lenzus2731;
-                                            match (isNil(match (isNil((v.clone().len() as u64))) {
-                                                true => 0u64,
-                                                false => numOk(numOf(v.clone())),
-                                            })) {
+                                            match (isNil(
+                                                match (isNil((v.as_bytes().len() as u64))) {
+                                                    true => 0u64,
+                                                    false => numOk(numOf(v.clone())),
+                                                },
+                                            )) {
                                                 true => hs(
                                                     12u64,
                                                     seenzus2754,
@@ -1753,19 +1790,15 @@ pub fn regularStep(st: Hs, n: muro__slice, v: muro__slice) -> Hs {
         true => setFault(st, 2u64),
         false => {
             let shzus12260 = markRegular(st);
-            let badzus2950 = connSpecific(n.clone());
+            let badzus2950 = muro__ref_connSpecific(&n);
             match (badzus2950) {
                 true => setFault(shzus12260, 10u64),
                 false => {
-                    let badzus3014 = teBad(n.clone(), v.clone());
+                    let badzus3014 = muro__ref_teBad(&n, &v);
                     match (badzus3014) {
                         true => setFault(shzus12260, 11u64),
                         false => {
-                            let muro__lit: &'static [u8] = &[
-                                99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103, 116, 104,
-                            ];
-                            let isLenzus3074 =
-                                muro__slice_eq(n.clone(), muro__slice_static(muro__lit));
+                            let isLenzus3074 = muro__slice_eq(n.as_bytes(), b"content-length");
                             match (isLenzus3074) {
                                 true => {
                                     let stzus3109 = shzus12260;
@@ -1787,10 +1820,12 @@ pub fn regularStep(st: Hs, n: muro__slice, v: muro__slice) -> Hs {
                                             let authzus3145 = authzus3116;
                                             let hasLenzus3146 = hasLenzus3117;
                                             let lenzus3147 = lenzus3118;
-                                            match (isNil(match (isNil((v.clone().len() as u64))) {
-                                                true => 0u64,
-                                                false => numOk(numOf(v.clone())),
-                                            })) {
+                                            match (isNil(
+                                                match (isNil((v.as_bytes().len() as u64))) {
+                                                    true => 0u64,
+                                                    false => numOk(numOf(v.clone())),
+                                                },
+                                            )) {
                                                 true => hs(
                                                     12u64,
                                                     seenzus3141,
@@ -1845,27 +1880,23 @@ pub fn regularStep(st: Hs, n: muro__slice, v: muro__slice) -> Hs {
 
 pub fn gateKind(isPseudo: bool, m: Mode, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
     match (isPseudo) {
-        true => pseudoStep(m, st, n.clone(), v.clone()),
+        true => muro__ref_pseudoStep(m, st, &n, &v),
         false => {
             let badzus4355 = nameBad(n.clone());
             match (badzus4355) {
                 true => setFault(st, 2u64),
                 false => {
                     let shzus12262 = markRegular(st);
-                    let badzus4401 = connSpecific(n.clone());
+                    let badzus4401 = muro__ref_connSpecific(&n);
                     match (badzus4401) {
                         true => setFault(shzus12262, 10u64),
                         false => {
-                            let badzus4465 = teBad(n.clone(), v.clone());
+                            let badzus4465 = muro__ref_teBad(&n, &v);
                             match (badzus4465) {
                                 true => setFault(shzus12262, 11u64),
                                 false => {
-                                    let muro__lit: &'static [u8] = &[
-                                        99, 111, 110, 116, 101, 110, 116, 45, 108, 101, 110, 103,
-                                        116, 104,
-                                    ];
                                     let isLenzus4525 =
-                                        muro__slice_eq(n.clone(), muro__slice_static(muro__lit));
+                                        muro__slice_eq(n.as_bytes(), b"content-length");
                                     match (isLenzus4525) {
                                         true => {
                                             let stzus4560 = shzus12262;
@@ -1888,7 +1919,7 @@ pub fn gateKind(isPseudo: bool, m: Mode, st: Hs, n: muro__slice, v: muro__slice)
                                                     let hasLenzus4597 = hasLenzus4568;
                                                     let lenzus4598 = lenzus4569;
                                                     match (isNil(
-                                                        match (isNil((v.clone().len() as u64))) {
+                                                        match (isNil((v.as_bytes().len() as u64))) {
                                                             true => 0u64,
                                                             false => numOk(numOf(v.clone())),
                                                         },
@@ -1951,31 +1982,25 @@ pub fn gateKind(isPseudo: bool, m: Mode, st: Hs, n: muro__slice, v: muro__slice)
 pub fn gateValue(vf: u64, m: Mode, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
     match (isNil(vf)) {
         true => {
-            let isPseudozus4758 = isPseudoName(n.clone());
+            let isPseudozus4758 = muro__ref_isPseudoName(&n);
             match (isPseudozus4758) {
-                true => pseudoStep(m, st, n.clone(), v.clone()),
+                true => muro__ref_pseudoStep(m, st, &n, &v),
                 false => {
                     let badzus5860 = nameBad(n.clone());
                     match (badzus5860) {
                         true => setFault(st, 2u64),
                         false => {
                             let shzus12264 = markRegular(st);
-                            let badzus5906 = connSpecific(n.clone());
+                            let badzus5906 = muro__ref_connSpecific(&n);
                             match (badzus5906) {
                                 true => setFault(shzus12264, 10u64),
                                 false => {
-                                    let badzus5970 = teBad(n.clone(), v.clone());
+                                    let badzus5970 = muro__ref_teBad(&n, &v);
                                     match (badzus5970) {
                                         true => setFault(shzus12264, 11u64),
                                         false => {
-                                            let muro__lit: &'static [u8] = &[
-                                                99, 111, 110, 116, 101, 110, 116, 45, 108, 101,
-                                                110, 103, 116, 104,
-                                            ];
-                                            let isLenzus6030 = muro__slice_eq(
-                                                n.clone(),
-                                                muro__slice_static(muro__lit),
-                                            );
+                                            let isLenzus6030 =
+                                                muro__slice_eq(n.as_bytes(), b"content-length");
                                             match (isLenzus6030) {
                                                 true => {
                                                     let stzus6065 = shzus12264;
@@ -1999,7 +2024,7 @@ pub fn gateValue(vf: u64, m: Mode, st: Hs, n: muro__slice, v: muro__slice) -> Hs
                                                             let lenzus6103 = lenzus6074;
                                                             match (isNil(
                                                                 match (isNil(
-                                                                    (v.clone().len() as u64),
+                                                                    (v.as_bytes().len() as u64),
                                                                 )) {
                                                                     true => 0u64,
                                                                     false => {
@@ -2076,7 +2101,7 @@ pub fn gateName(empty: bool, m: Mode, st: Hs, n: muro__slice, v: muro__slice) ->
 
 pub fn gateLive(live: bool, m: Mode, st: Hs, n: muro__slice, v: muro__slice) -> Hs {
     match (live) {
-        true => gateName(isNil((n.clone().len() as u64)), m, st, n.clone(), v),
+        true => gateName(isNil((n.as_bytes().len() as u64)), m, st, n.clone(), v),
         false => st,
     }
 }
@@ -2356,7 +2381,7 @@ pub fn walkWords(m: Mode, skip: u64, st: Hs, nl: u64, r: muro__slice) -> Walk {
     match (isNil(skip)) {
         true => {
             let shzus12247 = plus64(nl, 1u64);
-            let shzus12246 = octAt(r.clone(), nl);
+            let shzus12246 = muro__ref_octAt(&r, nl);
             walk(
                 plus64(shzus12247, (shzus12246 & 255u64)),
                 fieldStep(
@@ -2388,14 +2413,13 @@ pub fn walkBlock(m: Mode, blk: muro__slice) -> Hs {
     let mut muro__s = walk(0u64, hsInit());
     let mut muro__s_1 = blk;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_3(muro__c, muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_3(muro__c, muro__s_2, &muro__s_1, muro__s);
     }
     blockEnd(m, walkSt(muro__s))
 }
 
-fn muro__step_3(m: Mode, b: u8, r: muro__slice, acc: Walk) -> Walk {
-    walkStep(m, acc, b, r)
+fn muro__step_3(m: Mode, b: u8, r: &muro__slice, acc: Walk) -> Walk {
+    walkStep(m, acc, b, r.clone())
 }
 
 pub fn blockFault(m: Mode, blk: muro__slice) -> Fault {

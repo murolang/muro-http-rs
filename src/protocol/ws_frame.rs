@@ -357,22 +357,38 @@ pub fn defaultMaxLen() -> u64 {
 }
 
 pub fn oct(s: muro__slice, i: u64) -> u64 {
-    match (muro__slice_get(s, i)) {
+    muro__ref_oct(&s, i)
+}
+
+fn muro__ref_oct(s: &muro__slice, i: u64) -> u64 {
+    match (muro__slice_get(s.as_bytes(), i)) {
         ::std::option::Option::Some(b) => (b as u64),
         ::std::option::Option::None => 0u64,
     }
 }
 
 pub fn be16(s: muro__slice, i: u64) -> u64 {
-    (oct(s.clone(), i).wrapping_mul(256u64) | oct(s.clone(), i.wrapping_add(1u64)))
+    muro__ref_be16(&s, i)
+}
+
+fn muro__ref_be16(s: &muro__slice, i: u64) -> u64 {
+    (muro__ref_oct(s, i).wrapping_mul(256u64) | muro__ref_oct(s, i.wrapping_add(1u64)))
 }
 
 pub fn be32(s: muro__slice, i: u64) -> u64 {
-    (be16(s.clone(), i).wrapping_mul(65536u64) | be16(s.clone(), i.wrapping_add(2u64)))
+    muro__ref_be32(&s, i)
+}
+
+fn muro__ref_be32(s: &muro__slice, i: u64) -> u64 {
+    (muro__ref_be16(s, i).wrapping_mul(65536u64) | muro__ref_be16(s, i.wrapping_add(2u64)))
 }
 
 pub fn be64(s: muro__slice, i: u64) -> u64 {
-    (be32(s.clone(), i).wrapping_mul(4294967296u64) | be32(s.clone(), i.wrapping_add(4u64)))
+    muro__ref_be64(&s, i)
+}
+
+fn muro__ref_be64(s: &muro__slice, i: u64) -> u64 {
+    (muro__ref_be32(s, i).wrapping_mul(4294967296u64) | muro__ref_be32(s, i.wrapping_add(4u64)))
 }
 
 pub fn opOf(w: u64) -> Op {
@@ -580,11 +596,15 @@ pub fn keyLen(b1: u64) -> u64 {
 }
 
 pub fn sizzed(s: muro__slice, b0: u64, b1: u64, len: u64, base: u64, maxLen: u64) -> Head {
+    muro__ref_sizzed(&s, b0, b1, len, base, maxLen)
+}
+
+fn muro__ref_sizzed(s: &muro__slice, b0: u64, b1: u64, len: u64, base: u64, maxLen: u64) -> Head {
     match (maxLen < len) {
         true => hFail(codeTooBig()),
         false => {
             let shzus617 = keyLen(b1);
-            match ((s.len() as u64) < base.wrapping_add(shzus617)) {
+            match ((s.as_bytes().len() as u64) < base.wrapping_add(shzus617)) {
                 true => hMore(),
                 false => frame(
                     0u64,
@@ -601,28 +621,36 @@ pub fn sizzed(s: muro__slice, b0: u64, b1: u64, len: u64, base: u64, maxLen: u64
 }
 
 pub fn len16(s: muro__slice, b0: u64, b1: u64, maxLen: u64) -> Head {
-    match ((s.clone().len() as u64) < 4u64) {
+    muro__ref_len16(&s, b0, b1, maxLen)
+}
+
+fn muro__ref_len16(s: &muro__slice, b0: u64, b1: u64, maxLen: u64) -> Head {
+    match ((s.as_bytes().len() as u64) < 4u64) {
         true => hMore(),
         false => {
-            let shzus615 = be16(s.clone(), 2u64);
+            let shzus615 = muro__ref_be16(s, 2u64);
             match (shzus615 < 126u64) {
                 true => hFail(codeProtocol()),
-                false => sizzed(s.clone(), b0, b1, shzus615, 4u64, maxLen),
+                false => muro__ref_sizzed(s, b0, b1, shzus615, 4u64, maxLen),
             }
         }
     }
 }
 
 pub fn len64(s: muro__slice, b0: u64, b1: u64, maxLen: u64) -> Head {
-    match ((s.clone().len() as u64) < 10u64) {
+    muro__ref_len64(&s, b0, b1, maxLen)
+}
+
+fn muro__ref_len64(s: &muro__slice, b0: u64, b1: u64, maxLen: u64) -> Head {
+    match ((s.as_bytes().len() as u64) < 10u64) {
         true => hMore(),
-        false => match (128u64 <= oct(s.clone(), 2u64)) {
+        false => match (128u64 <= muro__ref_oct(s, 2u64)) {
             true => hFail(codeProtocol()),
             false => {
-                let shzus616 = be64(s.clone(), 2u64);
+                let shzus616 = muro__ref_be64(s, 2u64);
                 match (shzus616 < 65536u64) {
                     true => hFail(codeProtocol()),
-                    false => sizzed(s.clone(), b0, b1, shzus616, 10u64, maxLen),
+                    false => muro__ref_sizzed(s, b0, b1, shzus616, 10u64, maxLen),
                 }
             }
         },
@@ -630,14 +658,22 @@ pub fn len64(s: muro__slice, b0: u64, b1: u64, maxLen: u64) -> Head {
 }
 
 pub fn lenStage(s: muro__slice, b0: u64, b1: u64, form: Form, maxLen: u64) -> Head {
+    muro__ref_lenStage(&s, b0, b1, form, maxLen)
+}
+
+fn muro__ref_lenStage(s: &muro__slice, b0: u64, b1: u64, form: Form, maxLen: u64) -> Head {
     match (form) {
-        Form::form7 => sizzed(s, b0, b1, (b1 & 127u64), 2u64, maxLen),
-        Form::form16 => len16(s, b0, b1, maxLen),
-        Form::form64 => len64(s, b0, b1, maxLen),
+        Form::form7 => muro__ref_sizzed(s, b0, b1, (b1 & 127u64), 2u64, maxLen),
+        Form::form16 => muro__ref_len16(s, b0, b1, maxLen),
+        Form::form64 => muro__ref_len64(s, b0, b1, maxLen),
     }
 }
 
 pub fn headAt(s: muro__slice, b0: u64, b1: u64, role: Role, maxLen: u64) -> Head {
+    muro__ref_headAt(&s, b0, b1, role, maxLen)
+}
+
+fn muro__ref_headAt(s: &muro__slice, b0: u64, b1: u64, role: Role, maxLen: u64) -> Head {
     let shzus614 = formOf((b1 & 127u64));
     match (isNoFault(headFault(
         finOf(b0),
@@ -647,18 +683,22 @@ pub fn headAt(s: muro__slice, b0: u64, b1: u64, role: Role, maxLen: u64) -> Head
         role,
         shzus614,
     ))) {
-        true => lenStage(s, b0, b1, shzus614, maxLen),
+        true => muro__ref_lenStage(s, b0, b1, shzus614, maxLen),
         false => hFail(codeProtocol()),
     }
 }
 
 pub fn parseHead(s: muro__slice, role: Role, maxLen: u64) -> Head {
-    match ((s.clone().len() as u64) < 2u64) {
+    muro__ref_parseHead(&s, role, maxLen)
+}
+
+fn muro__ref_parseHead(s: &muro__slice, role: Role, maxLen: u64) -> Head {
+    match ((s.as_bytes().len() as u64) < 2u64) {
         true => hMore(),
-        false => headAt(
-            s.clone(),
-            oct(s.clone(), 0u64),
-            oct(s.clone(), 1u64),
+        false => muro__ref_headAt(
+            s,
+            muro__ref_oct(s, 0u64),
+            muro__ref_oct(s, 1u64),
             role,
             maxLen,
         ),
@@ -699,23 +739,43 @@ pub fn headSizzeOf(h: Head) -> u64 {
 }
 
 pub fn headKind(s: muro__slice, role: Role) -> Kind {
-    kindOf(parseHead(s, role, defaultMaxLen()))
+    muro__ref_headKind(&s, role)
+}
+
+fn muro__ref_headKind(s: &muro__slice, role: Role) -> Kind {
+    kindOf(muro__ref_parseHead(s, role, defaultMaxLen()))
 }
 
 pub fn headKindAt(s: muro__slice, role: Role, mx: muro__Nat) -> Kind {
-    kindOf(parseHead(s, role, muro__to_u64(&mx)))
+    muro__ref_headKindAt(&s, role, mx)
+}
+
+fn muro__ref_headKindAt(s: &muro__slice, role: Role, mx: muro__Nat) -> Kind {
+    kindOf(muro__ref_parseHead(s, role, muro__to_u64(&mx)))
 }
 
 pub fn headOp(s: muro__slice, role: Role) -> Op {
-    headOpOf(parseHead(s, role, defaultMaxLen()))
+    muro__ref_headOp(&s, role)
+}
+
+fn muro__ref_headOp(s: &muro__slice, role: Role) -> Op {
+    headOpOf(muro__ref_parseHead(s, role, defaultMaxLen()))
 }
 
 pub fn headLen(s: muro__slice, role: Role) -> muro__Nat {
-    muro__from_u64(headLenOf(parseHead(s, role, defaultMaxLen())) as u64)
+    muro__ref_headLen(&s, role)
+}
+
+fn muro__ref_headLen(s: &muro__slice, role: Role) -> muro__Nat {
+    muro__from_u64(headLenOf(muro__ref_parseHead(s, role, defaultMaxLen())) as u64)
 }
 
 pub fn headSizze(s: muro__slice, role: Role) -> muro__Nat {
-    muro__from_u64(headSizzeOf(parseHead(s, role, defaultMaxLen())) as u64)
+    muro__ref_headSizze(&s, role)
+}
+
+fn muro__ref_headSizze(s: &muro__slice, role: Role) -> muro__Nat {
+    muro__from_u64(headSizzeOf(muro__ref_parseHead(s, role, defaultMaxLen())) as u64)
 }
 
 pub fn fragFault(s: Frag, op: Op, fin: bool) -> FragFault {
@@ -860,7 +920,15 @@ pub fn closeReply(k: Close, code: u64) -> u64 {
 }
 
 pub fn closeOf(p: muro__slice, reasonOk: bool) -> Close {
-    closeKind((p.clone().len() as u64), be16(p.clone(), 0u64), reasonOk)
+    muro__ref_closeOf(&p, reasonOk)
+}
+
+fn muro__ref_closeOf(p: &muro__slice, reasonOk: bool) -> Close {
+    closeKind(
+        (p.as_bytes().len() as u64),
+        muro__ref_be16(p, 0u64),
+        reasonOk,
+    )
 }
 
 pub fn codeOk(c: muro__Nat) -> bool {

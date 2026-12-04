@@ -21,7 +21,7 @@ src/tls.rs              tokio-rustls server config
 src/ws/                 RFC 6455 WebSocket host, driven by ws_frame / ws_utf8 / ws_upgrade
 src/bin/muro-httpd.rs   small hello server
 scripts/emit.sh         regenerate protocol modules from a muro-http checkout
-scripts/h2spec.sh       h2spec --strict over h2c and TLS ALPN
+scripts/h2spec.sh       h2spec --strict over h2c, TLS ALPN, and h2c with one stream
 scripts/autobahn.sh     Autobahn|Testsuite WebSocket fuzzingclient
 scripts/bench.sh        h2load benchmark: HTTP/1.1, h2c, TLS HTTP/2
 ```
@@ -29,7 +29,7 @@ scripts/bench.sh        h2load benchmark: HTTP/1.1, h2c, TLS HTTP/2
 The sixteen protocol books are `request`, `session`, `family`,
 `admit`, `conn`, `step`, `render`, `h2`, `hpack`, `h2sem`, `body`,
 `route`, `decide`, and the WebSocket books `ws/utf8`, `ws/frame`, and
-`ws/upgrade`. They are emitted with Muro `0.25.0` or later:
+`ws/upgrade`. They are emitted with Muro `0.25.5` or later:
 
 ```
 muro emit book.muro --backend rust --runtime-module crate::muro_rt --fuel 5000000
@@ -62,6 +62,20 @@ cargo run --release --bin muro-httpd -- --port 8443 --tls-cert cert.pem --tls-ke
 ALPN offers `h2` then `http/1.1`. Over plain TCP the first bytes may
 be the HTTP/2 connection preface (h2c prior knowledge, RFC 9113 3.3).
 The h2c upgrade of RFC 7540 3.2 is not served.
+
+### HTTP/2 concurrent streams
+
+`--h2-max-streams N` (or `MURO_HTTP_H2_MAX_STREAMS`, which the flag
+overrides) sets the HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS` the server
+advertises and enforces, 1 through 256. The default is 100. A stream
+opened while `N` are already open is refused with `RST_STREAM`
+`REFUSED_STREAM` (RFC 9113 5.1.2); the connection stays up, the other
+streams are untouched, and a stream that is answered frees its slot.
+A value outside 1 through 256 (or a flag with no value) exits with
+status 2 before listening. As a library, `Config::max_streams` is the
+same limit (0 means 100), and `Listener::bind`, `serve`, and the other
+`serve_*` functions return an `InvalidInput` error for a value outside
+0 through 256.
 
 ## Use as a library
 
@@ -118,7 +132,7 @@ async fn main() -> std::io::Result<()> {
 
 ```
 cargo test --all-targets      # HTTP/1.1 (RFC 9110/9112), HTTP/2, WebSocket
-scripts/h2spec.sh             # h2spec 2.6.0 --strict, h2c and TLS
+scripts/h2spec.sh             # h2spec 2.6.0 --strict, h2c, TLS, h2c with --h2-max-streams 1
 scripts/autobahn.sh           # Autobahn|Testsuite
 ```
 

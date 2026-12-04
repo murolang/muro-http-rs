@@ -170,7 +170,11 @@ fn jbTerm(b: u8) -> u64 {
 }
 
 fn jbDbl(i: u64, acc: u64, r: muro__slice) -> u64 {
-    match (32u64.wrapping_sub((r.len() as u64).wrapping_add(1u64)) < i) {
+    muro__ref_jbDbl(i, acc, &r)
+}
+
+fn muro__ref_jbDbl(i: u64, acc: u64, r: &muro__slice) -> u64 {
+    match (32u64.wrapping_sub((r.as_bytes().len() as u64).wrapping_add(1u64)) < i) {
         true => acc.wrapping_mul(2u64),
         false => acc,
     }
@@ -185,14 +189,13 @@ fn jbMask(i: u64) -> u64 {
     let mut muro__s = 1u64;
     let mut muro__s_2 = muro__slice_static(muro__lit);
     while let ::std::option::Option::Some(muro__s_3) = muro__slice_pop(&mut muro__s_2) {
-        let muro__s_4 = muro__s_2.clone();
-        muro__s = muro__step_0(muro__c, muro__s_3, muro__s_4, muro__s);
+        muro__s = muro__step_0(muro__c, muro__s_3, &muro__s_2, muro__s);
     }
     muro__s
 }
 
-fn muro__step_0(i: u64, zub: u8, r: muro__slice, acc: u64) -> u64 {
-    jbDbl(i, acc, r)
+fn muro__step_0(i: u64, zub: u8, r: &muro__slice, acc: u64) -> u64 {
+    muro__ref_jbDbl(i, acc, r)
 }
 
 fn jbWithBit(nest: u64, i: u64) -> u64 {
@@ -1332,7 +1335,11 @@ fn jbOn(b: u8, i: u64, st: JSt) -> JSt {
 }
 
 fn jbIndex(s: muro__slice, r: muro__slice) -> u64 {
-    (s.len() as u64).wrapping_sub((r.len() as u64).wrapping_add(1u64))
+    muro__ref_jbIndex(&s, &r)
+}
+
+fn muro__ref_jbIndex(s: &muro__slice, r: &muro__slice) -> u64 {
+    (s.as_bytes().len() as u64).wrapping_sub((r.as_bytes().len() as u64).wrapping_add(1u64))
 }
 
 fn jbScan(s: muro__slice) -> JSt {
@@ -1340,14 +1347,13 @@ fn jbScan(s: muro__slice) -> JSt {
     let mut muro__s = jbBlank();
     let mut muro__s_1 = s.clone();
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_1(muro__c.clone(), muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_1(&muro__c, muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_1(s: muro__slice, b: u8, r: muro__slice, st: JSt) -> JSt {
-    jbOn(b, jbIndex(s, r), st)
+fn muro__step_1(s: &muro__slice, b: u8, r: &muro__slice, st: JSt) -> JSt {
+    jbOn(b, muro__ref_jbIndex(s, r), st)
 }
 
 fn jbPh(st: JSt) -> u64 {
@@ -1464,9 +1470,9 @@ fn jbTag(st: JSt) -> u64 {
 }
 
 pub fn bodyClass(s: muro__slice) -> u64 {
-    match ((s.clone().len() as u64) == 0u64) {
+    match ((s.as_bytes().len() as u64) == 0u64) {
         true => 0u64,
-        false => match (1024u64 < (s.clone().len() as u64)) {
+        false => match (1024u64 < (s.as_bytes().len() as u64)) {
             true => 3u64,
             false => jbTag(jbScan(s.clone())),
         },

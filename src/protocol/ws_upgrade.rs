@@ -110,7 +110,11 @@ pub fn upIn(b: u8, lo: u8, hi: u8) -> bool {
 }
 
 pub fn upAt(s: muro__slice, i: u64) -> u8 {
-    match (muro__slice_get(s, i)) {
+    muro__ref_upAt(&s, i)
+}
+
+fn muro__ref_upAt(s: &muro__slice, i: u64) -> u8 {
+    match (muro__slice_get(s.as_bytes(), i)) {
         ::std::option::Option::Some(b) => b,
         ::std::option::Option::None => 0u8,
     }
@@ -145,22 +149,34 @@ pub fn isB64Last(b: u8) -> bool {
 }
 
 pub fn tkDone(mode: u64, pos: u64, w: muro__slice) -> bool {
+    muro__ref_tkDone(mode, pos, &w)
+}
+
+fn muro__ref_tkDone(mode: u64, pos: u64, w: &muro__slice) -> bool {
     upOr(
-        upAnd(upSame(mode, 1u64), upSame(pos, (w.len() as u64))),
+        upAnd(upSame(mode, 1u64), upSame(pos, (w.as_bytes().len() as u64))),
         upSame(mode, 2u64),
     )
 }
 
 pub fn tkFound(found: u64, mode: u64, pos: u64, w: muro__slice) -> u64 {
-    match (tkDone(mode, pos, w)) {
+    muro__ref_tkFound(found, mode, pos, &w)
+}
+
+fn muro__ref_tkFound(found: u64, mode: u64, pos: u64, w: &muro__slice) -> u64 {
+    match (muro__ref_tkDone(mode, pos, w)) {
         true => 1u64,
         false => found,
     }
 }
 
 pub fn tkSpace(found: u64, mode: u64, pos: u64, w: muro__slice) -> Tk {
+    muro__ref_tkSpace(found, mode, pos, &w)
+}
+
+fn muro__ref_tkSpace(found: u64, mode: u64, pos: u64, w: &muro__slice) -> Tk {
     match (upSame(mode, 1u64)) {
-        true => match (upSame(pos, (w.len() as u64))) {
+        true => match (upSame(pos, (w.as_bytes().len() as u64))) {
             true => tk(found, 2u64, pos),
             false => tk(found, 3u64, pos),
         },
@@ -169,11 +185,15 @@ pub fn tkSpace(found: u64, mode: u64, pos: u64, w: muro__slice) -> Tk {
 }
 
 pub fn tkChar(found: u64, mode: u64, pos: u64, w: muro__slice, b: u8) -> Tk {
+    muro__ref_tkChar(found, mode, pos, &w, b)
+}
+
+fn muro__ref_tkChar(found: u64, mode: u64, pos: u64, w: &muro__slice, b: u8) -> Tk {
     match (upAnd(
         (mode < 2u64),
         upAnd(
-            (pos < (w.clone().len() as u64)),
-            (lower(b) == lower(upAt(w.clone(), pos))),
+            (pos < (w.as_bytes().len() as u64)),
+            (lower(b) == lower(muro__ref_upAt(w, pos))),
         ),
     )) {
         true => tk(found, 1u64, pos.wrapping_add(1u64)),
@@ -182,23 +202,31 @@ pub fn tkChar(found: u64, mode: u64, pos: u64, w: muro__slice, b: u8) -> Tk {
 }
 
 pub fn tkStep(w: muro__slice, list: bool, acc: Tk, b: u8) -> Tk {
+    muro__ref_tkStep(&w, list, acc, b)
+}
+
+fn muro__ref_tkStep(w: &muro__slice, list: bool, acc: Tk, b: u8) -> Tk {
     match (acc) {
         Tk::tk(found, mode, pos) => match (b == 44u8) {
             true => match (list) {
-                true => tk(tkFound(found, mode, pos, w), 0u64, 0u64),
+                true => tk(muro__ref_tkFound(found, mode, pos, w), 0u64, 0u64),
                 false => tk(found, 3u64, pos),
             },
             false => match (isOws(b)) {
-                true => tkSpace(found, mode, pos, w),
-                false => tkChar(found, mode, pos, w, b),
+                true => muro__ref_tkSpace(found, mode, pos, w),
+                false => muro__ref_tkChar(found, mode, pos, w, b),
             },
         },
     }
 }
 
 pub fn tkEnd(w: muro__slice, acc: Tk) -> bool {
+    muro__ref_tkEnd(&w, acc)
+}
+
+fn muro__ref_tkEnd(w: &muro__slice, acc: Tk) -> bool {
     match (acc) {
-        Tk::tk(found, mode, pos) => upOr(upSame(found, 1u64), tkDone(mode, pos, w)),
+        Tk::tk(found, mode, pos) => upOr(upSame(found, 1u64), muro__ref_tkDone(mode, pos, w)),
     }
 }
 
@@ -208,14 +236,13 @@ pub fn tkScan(v: muro__slice, w: muro__slice, list: bool) -> bool {
     let mut muro__s = tk(0u64, 0u64, 0u64);
     let mut muro__s_1 = v;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_0(muro__c.clone(), muro__c_5, muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_0(&muro__c, muro__c_5, muro__s_2, &muro__s_1, muro__s);
     }
-    tkEnd(w.clone(), muro__s)
+    muro__ref_tkEnd(&w, muro__s)
 }
 
-fn muro__step_0(w: muro__slice, list: bool, b: u8, zur: muro__slice, acc: Tk) -> Tk {
-    tkStep(w, list, acc, b)
+fn muro__step_0(w: &muro__slice, list: bool, b: u8, zur: &muro__slice, acc: Tk) -> Tk {
+    muro__ref_tkStep(w, list, acc, b)
 }
 
 pub fn hasToken(v: muro__slice, w: muro__slice) -> bool {
@@ -235,13 +262,12 @@ pub fn hostOk(v: muro__slice) -> bool {
     let mut muro__s = false;
     let mut muro__s_1 = v;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_1(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_1(muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_1(b: u8, zur: muro__slice, acc: bool) -> bool {
+fn muro__step_1(b: u8, zur: &muro__slice, acc: bool) -> bool {
     upOr(acc, upNot(isOws(b)))
 }
 
@@ -289,13 +315,12 @@ pub fn keyOk(v: muro__slice) -> bool {
     let mut muro__s = ks(0u64, 0u64);
     let mut muro__s_1 = v;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        let muro__s_3 = muro__s_1.clone();
-        muro__s = muro__step_2(muro__s_2, muro__s_3, muro__s);
+        muro__s = muro__step_2(muro__s_2, &muro__s_1, muro__s);
     }
     ksEnd(muro__s)
 }
 
-fn muro__step_2(b: u8, zur: muro__slice, acc: Ks) -> Ks {
+fn muro__step_2(b: u8, zur: &muro__slice, acc: Ks) -> Ks {
     ksStep(acc, b)
 }
 
@@ -352,15 +377,27 @@ pub fn upgradeCheck(
     key: muro__slice,
     nKey: u64,
 ) -> Upgrade {
-    let muro__lit: &'static [u8] = &[71, 69, 84];
-    match (muro__slice_eq(method, muro__slice_static(muro__lit))) {
-        true => {
-            let muro__lit_1: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 49];
-            match (muro__slice_eq(version, muro__slice_static(muro__lit_1))) {
-                true => fieldRules(upgrade, connection, host, wsVersion, nVersion, key, nKey),
-                false => upVersion(),
-            }
-        }
+    muro__ref_upgradeCheck(
+        &method, &version, upgrade, connection, host, wsVersion, nVersion, key, nKey,
+    )
+}
+
+fn muro__ref_upgradeCheck(
+    method: &muro__slice,
+    version: &muro__slice,
+    upgrade: muro__slice,
+    connection: muro__slice,
+    host: muro__slice,
+    wsVersion: muro__slice,
+    nVersion: u64,
+    key: muro__slice,
+    nKey: u64,
+) -> Upgrade {
+    match (muro__slice_eq(method.as_bytes(), b"GET")) {
+        true => match (muro__slice_eq(version.as_bytes(), b"HTTP/1.1")) {
+            true => fieldRules(upgrade, connection, host, wsVersion, nVersion, key, nKey),
+            false => upVersion(),
+        },
         false => upMethod(),
     }
 }
@@ -389,7 +426,23 @@ pub fn upgradeOf(
     key: muro__slice,
     nKey: muro__Nat,
 ) -> Upgrade {
-    upgradeCheck(
+    muro__ref_upgradeOf(
+        &method, &version, upgrade, connection, host, wsVersion, nVersion, key, nKey,
+    )
+}
+
+fn muro__ref_upgradeOf(
+    method: &muro__slice,
+    version: &muro__slice,
+    upgrade: muro__slice,
+    connection: muro__slice,
+    host: muro__slice,
+    wsVersion: muro__slice,
+    nVersion: muro__Nat,
+    key: muro__slice,
+    nKey: muro__Nat,
+) -> Upgrade {
+    muro__ref_upgradeCheck(
         method,
         version,
         upgrade,
@@ -411,7 +464,19 @@ pub fn upgradeOne(
     wsVersion: muro__slice,
     key: muro__slice,
 ) -> Upgrade {
-    upgradeCheck(
+    muro__ref_upgradeOne(&method, &version, upgrade, connection, host, wsVersion, key)
+}
+
+fn muro__ref_upgradeOne(
+    method: &muro__slice,
+    version: &muro__slice,
+    upgrade: muro__slice,
+    connection: muro__slice,
+    host: muro__slice,
+    wsVersion: muro__slice,
+    key: muro__slice,
+) -> Upgrade {
+    muro__ref_upgradeCheck(
         method, version, upgrade, connection, host, wsVersion, 1u64, key, 1u64,
     )
 }

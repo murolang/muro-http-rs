@@ -19,7 +19,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_rustls::TlsAcceptor;
 
 use crate::book::Cfg as BookCfg;
-use crate::h2::connection::{Connection as H2Conn, DEFAULT_STREAMS};
+use crate::h2::connection::{Connection as H2Conn, DEFAULT_STREAMS, MAX_STREAMS};
 use crate::handler::Handler;
 use crate::http1::{self, NoWebSocket, Prelude};
 use crate::tls::ServerTls;
@@ -28,6 +28,13 @@ use crate::ws::WsHandler;
 /// Server configuration. Defaults match muro-http (`port` 8080, 5 s idle,
 /// 8 MiB max body, 100 concurrent HTTP/2 streams). `workers` 0 means
 /// `TOKIO_WORKER_THREADS` if set, else the available parallelism.
+///
+/// `max_streams` is the HTTP/2 `SETTINGS_MAX_CONCURRENT_STREAMS` the
+/// server advertises and enforces on every connection: 1 through 256,
+/// with 0 meaning the default of 100. A stream opened past the limit is
+/// refused with `RST_STREAM` `REFUSED_STREAM` (RFC 9113 5.1.2). Any other
+/// value makes [`Listener::bind`], [`serve`], and the other `serve_*`
+/// functions return an `InvalidInput` error instead of listening.
 #[derive(Clone, Debug)]
 pub struct Config {
     pub bind: String,
@@ -68,6 +75,21 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Reject a configuration the server cannot run: an HTTP/2
+    /// `max_streams` outside 0 through 256.
+    pub fn validate(&self) -> io::Result<()> {
+        if !(0..=MAX_STREAMS).contains(&self.max_streams) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "max_streams {} is out of range (0 through {MAX_STREAMS}; 0 means {DEFAULT_STREAMS})",
+                    self.max_streams
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     /// The number of accept workers this configuration runs.
     pub fn worker_count(&self) -> usize {
         if self.workers > 0 {
@@ -92,6 +114,7 @@ pub struct Listener {
 
 impl Listener {
     pub async fn bind(cfg: &Config) -> io::Result<Self> {
+        cfg.validate()?;
         let reuse_port = cfg.worker_count() > 1;
         let mut last_err = None;
         for addr in tokio::net::lookup_host((cfg.bind.as_str(), cfg.port)).await? {
@@ -201,6 +224,7 @@ async fn serve_inner<H: Handler, W: WsHandler>(
     handler: H,
     ws: Option<W>,
 ) -> io::Result<()> {
+    cfg.validate()?;
     let worker_count = cfg.worker_count();
     let sockets = listener.split(worker_count)?;
     let cfg = Arc::new(cfg);
