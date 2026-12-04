@@ -18,7 +18,7 @@ src/http1.rs            HTTP/1.1 host, driven by step.muro
 src/h2/                 HTTP/2 host, driven by h2 / hpack / h2sem
 src/server.rs           tokio accept loop, h2c and TLS ALPN
 src/tls.rs              tokio-rustls server config
-src/ws/                 RFC 6455 WebSocket (handshake, framing, connection)
+src/ws/                 RFC 6455 WebSocket host, driven by ws_frame / ws_utf8 / ws_upgrade
 src/bin/muro-httpd.rs   small hello server
 scripts/emit.sh         regenerate protocol modules from a muro-http checkout
 scripts/h2spec.sh       h2spec --strict over h2c and TLS ALPN
@@ -70,8 +70,14 @@ async fn main() -> std::io::Result<()> {
 
 RFC 6455 upgrades over HTTP/1.1 (plain, or TLS with ALPN `http/1.1`)
 are served by a `WsHandler`. The upgrade request is still framed and
-validated by the `step.muro` book; `muro-http` has no WebSocket book
-yet, so the handshake and framing in `src/ws/` are host-side Rust.
+validated by the `step.muro` book. The WebSocket protocol rules come
+from the `ws/utf8.muro`, `ws/frame.muro`, and `ws/upgrade.muro` books
+in `muro-http`, emitted to `src/protocol/ws_*.rs`: the upgrade request,
+frame headers (RSV, opcodes, masking, control-frame limits, minimal
+lengths), fragmentation, strict UTF-8 across fragments, and Close
+payloads and status codes. `src/ws/` keeps the I/O, unmasking,
+SHA-1/base64 for `Sec-WebSocket-Accept`, timeouts, and the closing
+handshake.
 
 ```rust
 use muro_http::ws::Echo;
