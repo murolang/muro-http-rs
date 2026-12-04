@@ -201,13 +201,18 @@ async fn serve_inner<H: Handler, W: WsHandler>(
     handler: H,
     ws: Option<W>,
 ) -> io::Result<()> {
-    let workers = cfg.worker_count();
-    let sockets = listener.split(workers)?;
+    let worker_count = cfg.worker_count();
+    let sockets = listener.split(worker_count)?;
     let cfg = Arc::new(cfg);
     let acceptor = cfg.tls.as_ref().map(|t| TlsAcceptor::from(t.inner.inner()));
-    // Dropping this future drops `stop`, which ends every worker.
     let (stop, stopped) = watch::channel(());
     let (exit_tx, mut exit_rx) = mpsc::unbounded_channel();
+    // Built before the spawn loop so a failed spawn still drops `stop`
+    // and joins any threads that already started.
+    let mut workers = Workers {
+        stop: Some(stop),
+        handles: Vec::with_capacity(sockets.len()),
+    };
     for (i, socket) in sockets.into_iter().enumerate() {
         let worker = Worker {
             socket,
@@ -218,21 +223,51 @@ async fn serve_inner<H: Handler, W: WsHandler>(
             stopped: stopped.clone(),
         };
         let exit_tx = exit_tx.clone();
-        std::thread::Builder::new()
+        let handle = std::thread::Builder::new()
             .name(format!("muro-http-{i}"))
             .spawn(move || {
-                let _ = exit_tx.send(worker.run());
+                // A panic in `run` would otherwise unwind past `send`,
+                // leaving `serve` waiting on a worker that is gone.
+                let result =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker.run()))
+                        .unwrap_or_else(|_| Err(io::Error::other("worker thread panicked")));
+                let _ = exit_tx.send(result);
             })?;
+        workers.handles.push(handle);
     }
     drop(exit_tx);
-    // Workers accept until stopped, so the first one to exit ends the
-    // server with its result (an accept error, or a panic).
+    // The first worker to exit (accept error or panic) ends the server.
     let result = exit_rx
         .recv()
         .await
         .unwrap_or_else(|| Err(io::Error::other("server worker panicked")));
-    drop(stop);
+    workers.shutdown();
     result
+}
+
+/// Signals every accept worker to stop and joins their threads.
+///
+/// Dropping this (including when the `serve` future is cancelled)
+/// closes the watch channel and waits until every worker thread has
+/// exited, so listening sockets are released before `serve` returns.
+struct Workers {
+    stop: Option<watch::Sender<()>>,
+    handles: Vec<std::thread::JoinHandle<()>>,
+}
+
+impl Workers {
+    fn shutdown(&mut self) {
+        drop(self.stop.take());
+        for handle in self.handles.drain(..) {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl Drop for Workers {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
 }
 
 /// One accept worker: a thread with a single-threaded runtime.
@@ -251,7 +286,10 @@ impl<H: Handler, W: WsHandler> Worker<H, W> {
             .enable_all()
             .build()?;
         let local = tokio::task::LocalSet::new();
-        local.block_on(&rt, self.accept_loop())
+        // `run_until` returns when the accept loop does. `LocalSet::block_on`
+        // would then wait for every `spawn_local` connection, including idle
+        // keep-alives, and shutdown would hang until those idle timers fire.
+        rt.block_on(local.run_until(self.accept_loop()))
     }
 
     async fn accept_loop(mut self) -> io::Result<()> {

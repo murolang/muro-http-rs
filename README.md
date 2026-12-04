@@ -16,7 +16,7 @@ src/protocol/*.rs       emitted books (do not edit)
 src/book.rs             thin reading of step.muro
 src/http1.rs            HTTP/1.1 host, driven by step.muro
 src/h2/                 HTTP/2 host, driven by h2 / hpack / h2sem
-src/server.rs           tokio accept loop, h2c and TLS ALPN
+src/server.rs           thread-per-core accept workers, h2c and TLS ALPN
 src/tls.rs              tokio-rustls server config
 src/ws/                 RFC 6455 WebSocket host, driven by ws_frame / ws_utf8 / ws_upgrade
 src/bin/muro-httpd.rs   small hello server
@@ -46,6 +46,13 @@ books in `$MURO_HTTP` (both default to checkouts under `$HOME/Research`).
 cargo run --release --bin muro-httpd -- --port 8080
 ```
 
+`--workers N` sets the number of accept threads (each with its own
+single-threaded Tokio runtime and `SO_REUSEPORT` socket on Unix).
+`N` of 0, the default, uses `TOKIO_WORKER_THREADS` if that is set to a
+positive integer, otherwise the available parallelism. The same value
+is `Config::workers` when the crate is used as a library.
+
+
 TLS, with PEM files:
 
 ```
@@ -58,12 +65,24 @@ The h2c upgrade of RFC 7540 3.2 is not served.
 
 ## Use as a library
 
+`serve` (and `serve_ws`) start one OS thread per worker, each running
+a `current_thread` Tokio runtime and accepting on its own
+`SO_REUSEPORT` socket bound to the same address. A connection stays on
+the thread that accepted it. `Config::workers` is the worker count;
+`0` (the default) means `TOKIO_WORKER_THREADS` if set, else the
+available parallelism. Dropping the `serve` future stops every worker
+and joins their threads, so the listening port is released before the
+future is gone.
+
 ```rust
 use muro_http::{serve, Config, Response};
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
-    serve(Config::default(), |req| Response::text(200, "hello\n")).await
+    let mut cfg = Config::default();
+    cfg.port = 8080;
+    cfg.workers = 0; // TOKIO_WORKER_THREADS, or available parallelism
+    serve(cfg, |req| Response::text(200, "hello\n")).await
 }
 ```
 
