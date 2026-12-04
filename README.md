@@ -26,9 +26,10 @@ scripts/autobahn.sh     Autobahn|Testsuite WebSocket fuzzingclient
 scripts/bench.sh        h2load benchmark: HTTP/1.1, h2c, TLS HTTP/2
 ```
 
-The thirteen protocol books are `request`, `session`, `family`,
+The sixteen protocol books are `request`, `session`, `family`,
 `admit`, `conn`, `step`, `render`, `h2`, `hpack`, `h2sem`, `body`,
-`route`, and `decide`. They are emitted with Muro `0.25.0` or later:
+`route`, `decide`, and the WebSocket books `ws/utf8`, `ws/frame`, and
+`ws/upgrade`. They are emitted with Muro `0.25.0` or later:
 
 ```
 muro emit book.muro --backend rust --runtime-module crate::muro_rt --fuel 5000000
@@ -36,7 +37,7 @@ muro emit book.muro --backend rust --runtime-module crate::muro_rt --fuel 500000
 
 `--emit-runtime` is used once, for `src/muro_rt.rs`, so every book
 shares the same `muro__slice` type. `scripts/emit.sh` does this for
-all thirteen books. It looks for the compiler in `$MURO_SRC` and the
+all sixteen books. It looks for the compiler in `$MURO_SRC` and the
 books in `$MURO_HTTP` (both default to checkouts under `$HOME/Research`).
 
 ## Run the hello server
