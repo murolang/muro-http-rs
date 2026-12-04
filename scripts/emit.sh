@@ -41,6 +41,9 @@ books=(
   challenge/body
   challenge/route
   challenge/decide
+  ws/utf8
+  ws/frame
+  ws/upgrade
 )
 
 emit() {
@@ -84,6 +87,9 @@ install -m 0644 "${WORKDIR}/http2/h2sem.rs"    "${DEST}/h2sem.rs"
 install -m 0644 "${WORKDIR}/challenge/body.rs" "${DEST}/body.rs"
 install -m 0644 "${WORKDIR}/challenge/route.rs" "${DEST}/route.rs"
 install -m 0644 "${WORKDIR}/challenge/decide.rs" "${DEST}/decide.rs"
+install -m 0644 "${WORKDIR}/ws/utf8.rs"       "${DEST}/ws_utf8.rs"
+install -m 0644 "${WORKDIR}/ws/frame.rs"      "${DEST}/ws_frame.rs"
+install -m 0644 "${WORKDIR}/ws/upgrade.rs"    "${DEST}/ws_upgrade.rs"
 # muro_rt.rs is written beside the first book.
 install -m 0644 "${WORKDIR}/http/muro_rt.rs" "${ROOT}/src/muro_rt.rs"
 
