@@ -1,11 +1,14 @@
 //! RFC 6455 WebSocket: the HTTP/1.1 upgrade handshake and a framed
 //! message connection.
 //!
-//! `muro-http` has no WebSocket book yet, so this module is host-side
-//! Rust: [`frame`] is a sans-IO codec, [`handshake`] checks the
-//! opening request, and [`WebSocket`] drives reads and writes. The
-//! HTTP/1.1 request that carries the upgrade is still framed and
-//! validated by the `step.muro` book first.
+//! The protocol rules come from the emitted `ws/*.muro` books in
+//! `muro-http` ([`crate::protocol::ws_frame`], [`crate::protocol::ws_utf8`],
+//! [`crate::protocol::ws_upgrade`]): frame headers, fragmentation,
+//! UTF-8, Close payloads and status codes, and the upgrade request.
+//! [`frame`] and [`handshake`] name the books' answers, and
+//! [`WebSocket`] drives reads and writes, unmasking, timeouts, and the
+//! closing handshake. The HTTP/1.1 request that carries the upgrade is
+//! framed and validated by the `step.muro` book first.
 //!
 //! Serve WebSockets with [`crate::serve_ws`] and a [`WsHandler`]:
 //!
@@ -34,6 +37,32 @@ pub use frame::{OpCode, Role, Violation, close_code};
 pub use handshake::{accept_key, is_upgrade};
 
 use crate::handler::{Request, Response};
+use crate::protocol::ws_frame::{self as fbook, Close, Frag, FragFault};
+use crate::protocol::ws_utf8::{self as ubook, Utf8};
+
+/// Feed octets to the book's UTF-8 automaton (`utf8Step`).
+///
+/// From `uAccept`, a run of ASCII octets is skipped without stepping:
+/// `ascii-keeps-accept` in `ws/utf8.muro` proves
+/// `utf8Next uAccept cAscii ≡ uAccept`. Stops at `uReject`, which the
+/// book proves absorbing (`reject-absorbs`).
+fn utf8_feed(mut s: Utf8, bytes: &[u8]) -> Utf8 {
+    let mut i = 0;
+    while i < bytes.len() {
+        if s == Utf8::uAccept {
+            match bytes[i..].iter().position(|b| !b.is_ascii()) {
+                Some(n) => i += n,
+                None => return s,
+            }
+        }
+        s = ubook::utf8Step(s, bytes[i]);
+        if s == Utf8::uReject {
+            return s;
+        }
+        i += 1;
+    }
+    s
+}
 
 /// An application message.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -149,9 +178,15 @@ pub struct WebSocket<S> {
     state: State,
     /// Opcode and bytes of a message being reassembled.
     partial: Option<(OpCode, Vec<u8>)>,
-    utf8_ok: usize,
+    /// The book's message state (`fragNext`).
+    frag: Frag,
+    /// The book's UTF-8 state after every validated octet of the text
+    /// message, the in-flight frame's early octets included.
+    utf8: Utf8,
     /// Payload bytes of a partly received text frame already validated.
     early_ok: usize,
+    /// `early_ok` of the frame `next_frame` just returned.
+    done_ok: usize,
     peer_close: Option<CloseFrame>,
     masker: Masker,
 }
@@ -170,8 +205,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
             wbuf: Vec::new(),
             state: State::Open,
             partial: None,
-            utf8_ok: 0,
+            frag: Frag::fragIdle,
+            utf8: Utf8::uAccept,
             early_ok: 0,
+            done_ok: 0,
             peer_close: None,
             masker: Masker::new(),
         }
@@ -233,44 +270,54 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
                 self.on_close(&payload).await?;
                 Ok(None)
             }
-            OpCode::Text | OpCode::Binary => {
-                if self.partial.is_some() {
-                    return Err(self
-                        .fail(Violation::protocol("new message inside a fragmented one"))
-                        .await);
-                }
-                if self.state != State::Open {
-                    return Ok(None);
-                }
-                self.utf8_ok = 0;
-                self.partial = Some((op, payload));
-                self.check_partial(fin).await
-            }
-            OpCode::Continuation => {
-                let Some((_, buf)) = self.partial.as_mut() else {
-                    return Err(self
-                        .fail(Violation::protocol("continuation without a message"))
-                        .await);
-                };
-                if buf.len().saturating_add(payload.len()) > self.cfg.max_message {
-                    return Err(self
-                        .fail(Violation {
-                            code: close_code::TOO_BIG,
-                            what: "message too large",
-                        })
-                        .await);
-                }
-                buf.extend_from_slice(&payload);
-                self.check_partial(fin).await
+            OpCode::Text | OpCode::Binary | OpCode::Continuation => {
+                self.on_data(fin, op, payload).await
             }
         }
     }
 
-    async fn check_partial(&mut self, fin: bool) -> io::Result<Option<Message>> {
-        let Some((op, buf)) = self.partial.as_ref() else {
+    /// A data frame, checked against the book's message state.
+    async fn on_data(
+        &mut self,
+        fin: bool,
+        op: OpCode,
+        payload: Vec<u8>,
+    ) -> io::Result<Option<Message>> {
+        let pre = std::mem::take(&mut self.done_ok);
+        match fbook::fragFault(self.frag, op.op(), fin) {
+            FragFault::ffNone => {}
+            FragFault::ffUnstarted => {
+                return Err(self
+                    .fail(Violation::protocol("continuation without a message"))
+                    .await);
+            }
+            FragFault::ffInterleaved => {
+                return Err(self
+                    .fail(Violation::protocol("new message inside a fragmented one"))
+                    .await);
+            }
+            FragFault::ffReserved => {
+                return Err(self.fail(Violation::protocol("reserved opcode")).await);
+            }
+        }
+        let textual = fbook::fragTextual(self.frag, op.op());
+        let starts = op != OpCode::Continuation;
+        self.frag = fbook::fragNext(self.frag, op.op(), fin);
+        if self.state != State::Open {
+            // After our Close, data is discarded (RFC 6455 5.5.1).
+            self.partial = None;
+            return Ok(None);
+        }
+        if starts {
+            if pre == 0 {
+                self.utf8 = Utf8::uAccept;
+            }
+            self.partial = Some((op, Vec::new()));
+        }
+        let Some((_, buf)) = self.partial.as_mut() else {
             return Ok(None);
         };
-        if buf.len() > self.cfg.max_message {
+        if buf.len().saturating_add(payload.len()) > self.cfg.max_message {
             return Err(self
                 .fail(Violation {
                     code: close_code::TOO_BIG,
@@ -278,22 +325,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
                 })
                 .await);
         }
-        if *op == OpCode::Text {
-            // Validate incrementally so invalid UTF-8 fails fast, before
-            // the message is complete (RFC 6455 8.1).
-            match std::str::from_utf8(&buf[self.utf8_ok..]) {
-                Ok(_) => self.utf8_ok = buf.len(),
-                Err(e) => {
-                    if e.error_len().is_some() || fin {
-                        return Err(self
-                            .fail(Violation {
-                                code: close_code::INVALID_PAYLOAD,
-                                what: "invalid UTF-8",
-                            })
-                            .await);
-                    }
-                    self.utf8_ok += e.valid_up_to();
-                }
+        buf.extend_from_slice(&payload);
+        if textual {
+            // Fail fast (RFC 6455 8.1): the state crosses fragments.
+            self.utf8 = utf8_feed(self.utf8, &payload[pre.min(payload.len())..]);
+            let bad = self.utf8 == Utf8::uReject || (fin && self.utf8 != Utf8::uAccept);
+            if bad {
+                return Err(self
+                    .fail(Violation {
+                        code: close_code::INVALID_PAYLOAD,
+                        what: "invalid UTF-8",
+                    })
+                    .await);
             }
         }
         if !fin {
@@ -302,8 +345,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
         let Some((op, buf)) = self.partial.take() else {
             return Ok(None);
         };
-        self.utf8_ok = 0;
+        self.utf8 = Utf8::uAccept;
         Ok(Some(match op {
+            // The book accepted every octet; from_utf8 only builds the String.
             OpCode::Text => match String::from_utf8(buf) {
                 Ok(s) => Message::Text(s),
                 Err(_) => {
@@ -319,30 +363,35 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
         }))
     }
 
-    /// Validate a received Close payload (RFC 6455 5.5.1, 7.4).
+    /// Validate a received Close payload with the book's `closeKind`
+    /// (RFC 6455 5.5.1, 7.4).
     fn parse_close(payload: &[u8]) -> Result<CloseFrame, Violation> {
-        match payload.len() {
-            0 => Ok(CloseFrame {
+        let code = match payload {
+            [a, b, ..] => u16::from_be_bytes([*a, *b]),
+            _ => 0,
+        };
+        let reason = payload.get(2..).unwrap_or(&[]);
+        let reason_ok = utf8_feed(Utf8::uAccept, reason) == Utf8::uAccept;
+        let kind = fbook::closeKind(payload.len() as u64, u64::from(code), reason_ok);
+        let reply = fbook::closeReply(kind, u64::from(code));
+        match kind {
+            Close::closeEmpty => Ok(CloseFrame {
                 code: None,
                 reason: String::new(),
             }),
-            1 => Err(Violation::protocol("one-byte close payload")),
-            _ => {
-                let code = u16::from_be_bytes([payload[0], payload[1]]);
-                if !frame::valid_close_code(code) {
-                    return Err(Violation::protocol("invalid close code"));
-                }
-                let Ok(reason) = std::str::from_utf8(&payload[2..]) else {
-                    return Err(Violation {
-                        code: close_code::INVALID_PAYLOAD,
-                        what: "close reason is not UTF-8",
-                    });
-                };
-                Ok(CloseFrame {
+            Close::closeOk => match String::from_utf8(reason.to_vec()) {
+                Ok(reason) => Ok(CloseFrame {
                     code: Some(code),
-                    reason: reason.to_owned(),
-                })
-            }
+                    reason,
+                }),
+                Err(_) => Err(Violation::with_code(
+                    u64::from(close_code::INVALID_PAYLOAD),
+                    "close reason is not UTF-8",
+                )),
+            },
+            Close::closeShort => Err(Violation::with_code(reply, "one-byte close payload")),
+            Close::closeCode => Err(Violation::with_code(reply, "invalid close code")),
+            Close::closeReason => Err(Violation::with_code(reply, "close reason is not UTF-8")),
         }
     }
 
@@ -354,8 +403,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
         let echo = frame.code;
         self.peer_close = Some(frame);
         if self.state == State::Open {
-            // Echo the status code back (RFC 6455 5.5.1).
-            let body = echo.map(|c| c.to_be_bytes().to_vec()).unwrap_or_default();
+            // Echo the status code back (RFC 6455 5.5.1): the book's
+            // closeReply, 0 for a Close with no payload.
+            let kind = if echo.is_some() {
+                Close::closeOk
+            } else {
+                Close::closeEmpty
+            };
+            let reply = fbook::closeReply(kind, u64::from(echo.unwrap_or(0)));
+            let body = u16::try_from(reply)
+                .ok()
+                .filter(|c| *c != 0)
+                .map(|c| c.to_be_bytes().to_vec())
+                .unwrap_or_default();
             let _ = self.write_frame(true, OpCode::Close, &body).await;
         }
         self.state = State::Closed;
@@ -407,6 +467,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
                             frame::apply_mask(&mut payload, m, 0);
                         }
                         self.rpos = start + need;
+                        self.done_ok = self.early_ok;
                         self.early_ok = 0;
                         if self.rpos == self.rbuf.len() {
                             self.rbuf.clear();
@@ -460,44 +521,32 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocket<S> {
     }
 
     /// For a text (or text continuation) frame whose payload has only
-    /// partly arrived, report invalid UTF-8 already present. Each payload
+    /// partly arrived, feed the arrived octets to the book's UTF-8
+    /// automaton and report invalid UTF-8 already present. Each payload
     /// byte is unmasked and validated once (`early_ok` tracks progress).
     fn early_utf8(&mut self, h: &frame::FrameHeader, start: usize) -> Option<Violation> {
-        let is_text = match h.opcode {
-            OpCode::Text => self.partial.is_none(),
-            OpCode::Continuation => matches!(self.partial, Some((OpCode::Text, _))),
-            _ => false,
-        };
-        if !is_text {
+        let op = h.opcode.op();
+        let fits = fbook::fragFault(self.frag, op, h.fin) == FragFault::ffNone;
+        if !fits || !fbook::fragTextual(self.frag, op) || self.state != State::Open {
             return None;
         }
         let got = self.rbuf.len() - start;
         if got <= self.early_ok {
             return None;
         }
-        let mut data = Vec::new();
-        let mut base = 0;
-        if let (0, Some((_, prev)), OpCode::Continuation) = (self.early_ok, &self.partial, h.opcode)
-        {
-            data.extend_from_slice(&prev[self.utf8_ok..]);
-            base = data.len();
+        if self.early_ok == 0 && h.opcode == OpCode::Text {
+            self.utf8 = Utf8::uAccept;
         }
-        let fresh = data.len();
-        data.extend_from_slice(&self.rbuf[start + self.early_ok..]);
+        let mut data = self.rbuf[start + self.early_ok..].to_vec();
         if let Some(m) = h.mask {
-            frame::apply_mask(&mut data[fresh..], m, self.early_ok);
+            frame::apply_mask(&mut data, m, self.early_ok);
         }
-        match std::str::from_utf8(&data) {
-            Ok(_) => self.early_ok = got,
-            Err(e) if e.error_len().is_some() => {
-                return Some(Violation {
-                    code: close_code::INVALID_PAYLOAD,
-                    what: "invalid UTF-8",
-                });
-            }
-            Err(e) => self.early_ok += e.valid_up_to().saturating_sub(base),
-        }
-        None
+        self.utf8 = utf8_feed(self.utf8, &data);
+        self.early_ok = got;
+        (self.utf8 == Utf8::uReject).then_some(Violation {
+            code: close_code::INVALID_PAYLOAD,
+            what: "invalid UTF-8",
+        })
     }
 
     async fn write_frame(&mut self, fin: bool, op: OpCode, payload: &[u8]) -> io::Result<()> {

@@ -87,37 +87,6 @@ pub fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-/// Strict, padded base64 decoding. `None` on any non-alphabet byte,
-/// misplaced padding, or a length that is not a multiple of four.
-pub fn base64_decode(s: &[u8]) -> Option<Vec<u8>> {
-    if !s.len().is_multiple_of(4) {
-        return None;
-    }
-    let val = |c: u8| -> Option<u32> { B64.iter().position(|&x| x == c).map(|p| p as u32) };
-    let mut out = Vec::with_capacity(s.len() / 4 * 3);
-    let quads = s.len() / 4;
-    for (qi, q) in s.as_chunks::<4>().0.iter().enumerate() {
-        let last = qi + 1 == quads;
-        let pad = q.iter().rev().take_while(|&&c| c == b'=').count();
-        if pad > 2 || (pad > 0 && !last) {
-            return None;
-        }
-        let mut n = 0u32;
-        for (i, &c) in q.iter().enumerate() {
-            let v = if i >= 4 - pad { 0 } else { val(c)? };
-            n = (n << 6) | v;
-        }
-        out.push((n >> 16) as u8);
-        if pad < 2 {
-            out.push((n >> 8) as u8);
-        }
-        if pad < 1 {
-            out.push(n as u8);
-        }
-    }
-    Some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -147,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn base64_roundtrip() {
+    fn base64_vectors() {
         for (raw, enc) in [
             (&b""[..], ""),
             (b"f", "Zg=="),
@@ -158,11 +127,6 @@ mod tests {
             (b"foobar", "Zm9vYmFy"),
         ] {
             assert_eq!(base64_encode(raw), enc);
-            assert_eq!(base64_decode(enc.as_bytes()).as_deref(), Some(raw));
         }
-        assert!(base64_decode(b"Zg=").is_none());
-        assert!(base64_decode(b"Z===").is_none());
-        assert!(base64_decode(b"Zg==Zg==").is_none());
-        assert!(base64_decode(b"Z!==").is_none());
     }
 }

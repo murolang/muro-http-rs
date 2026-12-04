@@ -18,7 +18,7 @@ src/http1.rs            HTTP/1.1 host, driven by step.muro
 src/h2/                 HTTP/2 host, driven by h2 / hpack / h2sem
 src/server.rs           tokio accept loop, h2c and TLS ALPN
 src/tls.rs              tokio-rustls server config
-src/ws/                 RFC 6455 WebSocket (handshake, framing, connection)
+src/ws/                 RFC 6455 WebSocket host, driven by ws_frame / ws_utf8 / ws_upgrade
 src/bin/muro-httpd.rs   small hello server
 scripts/emit.sh         regenerate protocol modules from a muro-http checkout
 scripts/h2spec.sh       h2spec --strict over h2c and TLS ALPN
@@ -26,9 +26,10 @@ scripts/autobahn.sh     Autobahn|Testsuite WebSocket fuzzingclient
 scripts/bench.sh        h2load benchmark: HTTP/1.1, h2c, TLS HTTP/2
 ```
 
-The thirteen protocol books are `request`, `session`, `family`,
+The sixteen protocol books are `request`, `session`, `family`,
 `admit`, `conn`, `step`, `render`, `h2`, `hpack`, `h2sem`, `body`,
-`route`, and `decide`. They are emitted with Muro `0.25.0` or later:
+`route`, `decide`, and the WebSocket books `ws/utf8`, `ws/frame`, and
+`ws/upgrade`. They are emitted with Muro `0.25.0` or later:
 
 ```
 muro emit book.muro --backend rust --runtime-module crate::muro_rt --fuel 5000000
@@ -36,7 +37,7 @@ muro emit book.muro --backend rust --runtime-module crate::muro_rt --fuel 500000
 
 `--emit-runtime` is used once, for `src/muro_rt.rs`, so every book
 shares the same `muro__slice` type. `scripts/emit.sh` does this for
-all thirteen books. It looks for the compiler in `$MURO_SRC` and the
+all sixteen books. It looks for the compiler in `$MURO_SRC` and the
 books in `$MURO_HTTP` (both default to checkouts under `$HOME/Research`).
 
 ## Run the hello server
@@ -70,8 +71,14 @@ async fn main() -> std::io::Result<()> {
 
 RFC 6455 upgrades over HTTP/1.1 (plain, or TLS with ALPN `http/1.1`)
 are served by a `WsHandler`. The upgrade request is still framed and
-validated by the `step.muro` book; `muro-http` has no WebSocket book
-yet, so the handshake and framing in `src/ws/` are host-side Rust.
+validated by the `step.muro` book. The WebSocket protocol rules come
+from the `ws/utf8.muro`, `ws/frame.muro`, and `ws/upgrade.muro` books
+in `muro-http`, emitted to `src/protocol/ws_*.rs`: the upgrade request,
+frame headers (RSV, opcodes, masking, control-frame limits, minimal
+lengths), fragmentation, strict UTF-8 across fragments, and Close
+payloads and status codes. `src/ws/` keeps the I/O, unmasking,
+SHA-1/base64 for `Sec-WebSocket-Accept`, timeouts, and the closing
+handshake.
 
 ```rust
 use muro_http::ws::Echo;

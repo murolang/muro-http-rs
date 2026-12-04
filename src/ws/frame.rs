@@ -1,7 +1,14 @@
-//! RFC 6455 section 5 framing: a sans-IO frame header parser and
-//! encoder. Nothing here touches a socket.
+//! RFC 6455 section 5 framing. Every rule on the frame header comes
+//! from the emitted `ws/frame.muro` book ([`crate::protocol::ws_frame`]):
+//! RSV bits, opcode classes, the masking rule, control-frame limits,
+//! minimal 16- and 64-bit lengths, and the payload limit. This module
+//! only names the book's answer. Unmasking and encoding are host work
+//! and touch no protocol decision.
 
-/// Frame opcodes (RFC 6455 5.2).
+use crate::muro_rt::muro__slice_of;
+use crate::protocol::ws_frame::{self as book, Head, Op};
+
+/// Frame opcodes (RFC 6455 5.2), as accepted by the book.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpCode {
     Continuation,
@@ -13,31 +20,43 @@ pub enum OpCode {
 }
 
 impl OpCode {
+    /// The book's opcode for a 4-bit wire value. `None` for the
+    /// reserved opcodes 3-7 and B-F.
     pub fn from_u8(b: u8) -> Option<Self> {
-        Some(match b {
-            0x0 => Self::Continuation,
-            0x1 => Self::Text,
-            0x2 => Self::Binary,
-            0x8 => Self::Close,
-            0x9 => Self::Ping,
-            0xA => Self::Pong,
-            _ => return None,
+        Self::from_op(book::opOf(u64::from(b)))
+    }
+
+    fn from_op(op: Op) -> Option<Self> {
+        Some(match op {
+            Op::opCont => Self::Continuation,
+            Op::opText => Self::Text,
+            Op::opBinary => Self::Binary,
+            Op::opClose => Self::Close,
+            Op::opPing => Self::Ping,
+            Op::opPong => Self::Pong,
+            Op::opReserved => return None,
         })
     }
 
-    pub fn as_u8(self) -> u8 {
+    /// The book's opcode.
+    pub fn op(self) -> Op {
         match self {
-            Self::Continuation => 0x0,
-            Self::Text => 0x1,
-            Self::Binary => 0x2,
-            Self::Close => 0x8,
-            Self::Ping => 0x9,
-            Self::Pong => 0xA,
+            Self::Continuation => Op::opCont,
+            Self::Text => Op::opText,
+            Self::Binary => Op::opBinary,
+            Self::Close => Op::opClose,
+            Self::Ping => Op::opPing,
+            Self::Pong => Op::opPong,
         }
     }
 
+    pub fn as_u8(self) -> u8 {
+        // opWord is 0..=10 for every non-reserved opcode.
+        book::opWord(self.op()) as u8
+    }
+
     pub fn is_control(self) -> bool {
-        matches!(self, Self::Close | Self::Ping | Self::Pong)
+        book::isControl(self.op())
     }
 }
 
@@ -47,6 +66,15 @@ impl OpCode {
 pub enum Role {
     Server,
     Client,
+}
+
+impl Role {
+    fn book(self) -> book::Role {
+        match self {
+            Self::Server => book::Role::roleServer,
+            Self::Client => book::Role::roleClient,
+        }
+    }
 }
 
 /// A decoded frame header.
@@ -86,9 +114,21 @@ impl Violation {
             what,
         }
     }
+
+    /// A violation with a code the book chose (1002, 1007, or 1009).
+    pub fn with_code(code: u64, what: &'static str) -> Self {
+        Self {
+            code: u16::try_from(code).unwrap_or(close_code::PROTOCOL),
+            what,
+        }
+    }
 }
 
-/// Parse one frame header from the front of `buf`.
+/// The most header bytes the book reads (2 + 8 + 4).
+const MAX_HEADER: usize = 14;
+
+/// Parse one frame header from the front of `buf` with the book's
+/// `parseHead`.
 ///
 /// `Ok(None)` means more bytes are needed. Errors are protocol
 /// violations that must close the connection with the given code.
@@ -97,82 +137,35 @@ pub fn parse_header(
     role: Role,
     max_payload: u64,
 ) -> Result<Option<FrameHeader>, Violation> {
-    if buf.len() < 2 {
-        return Ok(None);
-    }
-    let b0 = buf[0];
-    let b1 = buf[1];
-    let fin = b0 & 0x80 != 0;
-    if b0 & 0x70 != 0 {
-        // No extension is negotiated, so every RSV bit must be zero.
-        return Err(Violation::protocol("reserved bits set"));
-    }
-    let opcode = OpCode::from_u8(b0 & 0x0F).ok_or(Violation::protocol("reserved opcode"))?;
-    let masked = b1 & 0x80 != 0;
-    match (role, masked) {
-        (Role::Server, false) => return Err(Violation::protocol("client frame not masked")),
-        (Role::Client, true) => return Err(Violation::protocol("server frame masked")),
-        _ => {}
-    }
-    let len7 = b1 & 0x7F;
-    let (payload_len, mut at) = match len7 {
-        126 => {
-            if buf.len() < 4 {
-                return Ok(None);
-            }
-            let n = u64::from(u16::from_be_bytes([buf[2], buf[3]]));
-            if n < 126 {
-                return Err(Violation::protocol("non-minimal 16-bit length"));
-            }
-            (n, 4)
-        }
-        127 => {
-            if buf.len() < 10 {
-                return Ok(None);
-            }
-            let mut b = [0u8; 8];
-            b.copy_from_slice(&buf[2..10]);
-            let n = u64::from_be_bytes(b);
-            if n >> 63 != 0 {
-                return Err(Violation::protocol("64-bit length has the high bit set"));
-            }
-            if n <= 0xFFFF {
-                return Err(Violation::protocol("non-minimal 64-bit length"));
-            }
-            (n, 10)
-        }
-        n => (u64::from(n), 2),
-    };
-    if opcode.is_control() {
-        if !fin {
-            return Err(Violation::protocol("fragmented control frame"));
-        }
-        if payload_len > 125 {
-            return Err(Violation::protocol("control frame payload over 125 bytes"));
+    let head = &buf[..buf.len().min(MAX_HEADER)];
+    let Head::frame(kind, code, fin, op, len, hlen, masked) =
+        book::parseHead(muro__slice_of(head), role.book(), max_payload);
+    match kind {
+        0 => {}
+        1 => return Ok(None),
+        _ => {
+            let what = if code == u64::from(close_code::TOO_BIG) {
+                "frame too large"
+            } else {
+                "frame header violates RFC 6455 5.2"
+            };
+            return Err(Violation::with_code(code, what));
         }
     }
-    if payload_len > max_payload {
-        return Err(Violation {
-            code: close_code::TOO_BIG,
-            what: "frame too large",
-        });
-    }
-    let mask = if masked {
-        if buf.len() < at + 4 {
-            return Ok(None);
-        }
-        let m = [buf[at], buf[at + 1], buf[at + 2], buf[at + 3]];
-        at += 4;
-        Some(m)
-    } else {
-        None
-    };
+    // The book accepted the header, so the opcode is not reserved and
+    // hlen (2 to 14) octets are present.
+    let opcode = OpCode::from_u8(op as u8).ok_or(Violation::protocol("reserved opcode"))?;
+    let header_len = hlen as usize;
+    let mask = (masked == 1).then(|| {
+        let k = header_len - 4;
+        [buf[k], buf[k + 1], buf[k + 2], buf[k + 3]]
+    });
     Ok(Some(FrameHeader {
-        fin,
+        fin: fin == 1,
         opcode,
         mask,
-        payload_len,
-        header_len: at,
+        payload_len: len,
+        header_len,
     }))
 }
 
@@ -220,11 +213,10 @@ pub fn encode(out: &mut Vec<u8>, fin: bool, opcode: OpCode, payload: &[u8], mask
     }
 }
 
-/// Is `code` acceptable in a received Close frame (RFC 6455 7.4)?
-/// 1004-1006 and 1015 must never appear on the wire; 1016-2999 are
-/// reserved; 3000-4999 are for libraries and applications.
+/// Is `code` a status code that may appear in a Close frame (RFC 6455
+/// 7.4)? The book's `validCode`: 1000-1003, 1007-1011, 3000-4999.
 pub fn valid_close_code(code: u16) -> bool {
-    matches!(code, 1000..=1003 | 1007..=1014 | 3000..=4999)
+    book::validCode(u64::from(code))
 }
 
 #[cfg(test)]
@@ -331,7 +323,7 @@ mod tests {
             assert!(valid_close_code(c), "{c}");
         }
         for c in [
-            0, 999, 1004, 1005, 1006, 1015, 1016, 1100, 2000, 2999, 5000, 65535,
+            0, 999, 1004, 1005, 1006, 1012, 1013, 1014, 1015, 1016, 1100, 2000, 2999, 5000, 65535,
         ] {
             assert!(!valid_close_code(c), "{c}");
         }

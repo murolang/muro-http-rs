@@ -25,3 +25,6 @@ pub mod request;
 pub mod route;
 pub mod session;
 pub mod step;
+pub mod ws_frame;
+pub mod ws_upgrade;
+pub mod ws_utf8;
