@@ -5,7 +5,8 @@ use std::process::ExitCode;
 
 use muro_http::{Config, Response, TlsConfig, serve};
 
-#[tokio::main]
+// Connections run on the server worker threads; main only waits on them.
+#[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let mut cfg = Config::default();
     let mut cert = None::<PathBuf>;
@@ -38,12 +39,17 @@ async fn main() -> ExitCode {
                     cfg.max_streams = v.parse().unwrap_or(cfg.max_streams);
                 }
             }
+            "--workers" => {
+                if let Some(v) = args.next() {
+                    cfg.workers = v.parse().unwrap_or(cfg.workers);
+                }
+            }
             "--no-http2" => cfg.http2 = false,
             "--tls-cert" => cert = args.next().map(PathBuf::from),
             "--tls-key" => key = args.next().map(PathBuf::from),
             "--help" => {
                 eprintln!(
-                    "muro-httpd [--bind HOST] [--port N] [--idle-ms N] [--max-body N]\n    [--h2-max-streams N] [--no-http2] [--tls-cert PEM] [--tls-key PEM]"
+                    "muro-httpd [--bind HOST] [--port N] [--idle-ms N] [--max-body N]\n    [--h2-max-streams N] [--workers N] [--no-http2]\n    [--tls-cert PEM] [--tls-key PEM]"
                 );
                 return ExitCode::SUCCESS;
             }

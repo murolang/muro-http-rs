@@ -1,6 +1,6 @@
-//! RFC 9110 IMF-fixdate, cached for the current second.
+//! RFC 9110 IMF-fixdate, cached per thread for the current second.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const DAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -8,12 +8,11 @@ const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-struct Cache {
-    second: u64,
-    text: String,
+thread_local! {
+    /// `(unix second, formatted date)`. Each worker thread keeps its own
+    /// copy, so no lock is shared between threads on the response path.
+    static DATE: RefCell<(u64, String)> = const { RefCell::new((u64::MAX, String::new())) };
 }
-
-static DATE: Mutex<Option<Cache>> = Mutex::new(None);
 
 /// 29-byte IMF-fixdate such as `Sun, 06 Nov 1994 08:49:37 GMT`.
 pub fn imf_fixdate() -> String {
@@ -21,20 +20,13 @@ pub fn imf_fixdate() -> String {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    if let Ok(guard) = DATE.lock()
-        && let Some(cache) = guard.as_ref()
-        && cache.second == now
-    {
-        return cache.text.clone();
-    }
-    let text = format_imf(now);
-    if let Ok(mut guard) = DATE.lock() {
-        *guard = Some(Cache {
-            second: now,
-            text: text.clone(),
-        });
-    }
-    text
+    DATE.with_borrow_mut(|(second, text)| {
+        if *second != now {
+            *second = now;
+            *text = format_imf(now);
+        }
+        text.clone()
+    })
 }
 
 fn format_imf(unix: u64) -> String {
