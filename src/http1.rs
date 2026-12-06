@@ -92,8 +92,8 @@ fn http1_line(buf: &[u8]) -> bool {
 enum Drive {
     Continue,
     Close,
-    /// A book result still to apply. `StepOut` is `Copy`, so this is not boxed.
-    Again(StepOut),
+    /// A book result still to apply.
+    Again(Box<StepOut>),
     /// `101` has been written; hand the stream to the WebSocket handler.
     Upgrade(Box<(Request, Vec<u8>)>),
 }
@@ -124,11 +124,9 @@ where
     H: Handler,
     W: WsHandler,
 {
-    let mut buf = Vec::new();
-    buf.reserve(READ_CHUNK);
+    let mut buf = Vec::with_capacity(READ_CHUNK);
     buf.extend_from_slice(seed);
-    let mut out = Vec::new();
-    out.reserve(OUT_BOUND);
+    let out = Vec::with_capacity(OUT_BOUND);
     Session {
         io,
         handler,
@@ -152,6 +150,7 @@ where
 /// The book still decides the first time those bytes are seen. Later
 /// requests on this connection replay that result only from a fresh
 /// read state, and only when the pending bytes start with the same frame.
+#[derive(Default)]
 struct Hot {
     ready: bool,
     fields: bool,
@@ -164,24 +163,6 @@ struct Hot {
     query: String,
     version: String,
     headers: Vec<Header>,
-}
-
-impl Default for Hot {
-    fn default() -> Self {
-        Self {
-            ready: false,
-            fields: false,
-            max_body: 0,
-            bytes: Vec::new(),
-            out: None,
-            method: String::new(),
-            target: String::new(),
-            path: String::new(),
-            query: String::new(),
-            version: String::new(),
-            headers: Vec::new(),
-        }
-    }
 }
 
 struct Session<S, H, W> {
@@ -266,10 +247,10 @@ where
     }
 
     fn poll_request(&self, st: St) -> StepOut {
-        if book::state_fresh(&st) {
-            if let Some(hit) = self.cache_hit() {
-                return hit;
-            }
+        if book::state_fresh(&st)
+            && let Some(hit) = self.cache_hit()
+        {
+            return hit;
         }
         self.step_pending(st, FACT_BYTES, 0, 0)
     }
@@ -395,6 +376,7 @@ where
             if out.phase == 3 && out.span == 2 {
                 match self.serve(out).await? {
                     Drive::Again(next) => {
+                        let next = *next;
                         let st = next.take();
                         out = if !self.pending().is_empty() && book::state_fresh(&st) {
                             self.poll_request(st)
@@ -475,24 +457,22 @@ where
             return Ok(Drive::Close);
         }
         if !self.pending().is_empty() {
-            return Ok(Drive::Again(next));
+            return Ok(Drive::Again(Box::new(next)));
         }
         self.st = next.take();
         Ok(Drive::Continue)
     }
 
     fn frame_end(&self, req: &StepOut) -> usize {
-        if book::state_fresh(&self.st) {
-            if let Some(hit) = self.cache_hit() {
-                if hit.hend == req.hend
-                    && hit.te == req.te
-                    && hit.saw_cl == req.saw_cl
-                    && hit.cl == req.cl
-                    && hit.keep == req.keep
-                {
-                    return self.hot.bytes.len();
-                }
-            }
+        if book::state_fresh(&self.st)
+            && let Some(hit) = self.cache_hit()
+            && hit.hend == req.hend
+            && hit.te == req.te
+            && hit.saw_cl == req.saw_cl
+            && hit.cl == req.cl
+            && hit.keep == req.keep
+        {
+            return self.hot.bytes.len();
         }
         let pending = &self.buf[self.pos..];
         book::framed_end(*req, pending).min(pending.len())
@@ -744,7 +724,7 @@ where
             }
             let idle = Duration::from_millis(self.cfg.idle_ms.max(1));
             let want = if req.saw_cl == 1 && req.te != 1 {
-                (hend + req.cl as usize - have).min(256 * 1024).max(1)
+                (hend + req.cl as usize - have).clamp(1, 256 * 1024)
             } else {
                 64 * 1024
             };

@@ -259,7 +259,7 @@ fn vm_rss_kb() -> u64 {
 async fn slow_reader_does_not_buffer_without_bound() {
     let (addr, _h) = spawn_server(answer, true).await;
     let mut req = b"GET /pad HTTP/1.1\r\nHost: t\r\nX-Pad: ".to_vec();
-    req.extend(std::iter::repeat(b'a').take(4096));
+    req.extend(std::iter::repeat_n(b'a', 4096));
     req.extend_from_slice(b"\r\n\r\n");
     let before = vm_rss_kb();
     let mut sock = StdTcp::connect(addr).expect("connect");
@@ -288,7 +288,7 @@ async fn slow_reader_does_not_buffer_without_bound() {
         } else {
             written += 1;
             stalls = 0;
-            if written % 8 == 0 {
+            if written.is_multiple_of(8) {
                 tokio::task::yield_now().await;
             }
         }
