@@ -3,6 +3,7 @@
 Versions below 1.0 follow the pre-1.0 convention: a patch release is
 additive, a minor release may break.
 
+<<<<<<< HEAD
 ## 0.2.1
 
 Callers change nothing. This is additive.
@@ -17,6 +18,36 @@ Callers change nothing. This is additive.
 - Tests cover a mixed pipelined burst, a mid-burst error close, a
   split two-request prefix, a response larger than the write bound,
   and a slow reader.
+=======
+## 0.3.0
+
+**Breaking:** `muro_rt::muro__Nat` is a type alias for `u64`, not an
+`Arc` Peano node. `muro__NatNode` is gone. `Debug` prints a plain
+number (`7`), not `muro__Nat(7)`. `muro__zero` is `0`. `muro__suc`
+adds one and panics with `muro Nat overflow` past 2^64-1.
+`muro__from_u64` returns the integer and `muro__to_u64` reads it.
+Book functions that took a `muro__Nat` struct now take a `u64`. The
+host API (`Config`, `Request`, `Response`, `serve`, `serve_ws`) is
+unchanged.
+
+Callers who regenerate must pass plain integers, drop Peano adapters
+(`zero`, `suc`, `NatNode`), and regenerate `src/muro_rt.rs` together
+with every book. A book emitted by Muro 0.25.5 does not compile against
+this runtime.
+
+- Regenerate `src/muro_rt.rs` and `src/protocol/*.rs` with Muro 0.26.7.
+  Upstream, `http/request.muro` and `http/step.muro` changed: a Host
+  value must be one host, chunk extensions must match the chunk-ext
+  grammar (optional whitespace before the first semicolon is accepted),
+  a request-line byte outside SP or VCHAR is malformed, and the first
+  16384 bytes with no earlier decision are 431 when they hold an LF (the
+  request line fit), otherwise 414 when they hold a SP, otherwise 400
+  for a non-tchar, otherwise 501. A failed write of `100 Continue`
+  after a peer close now closes the step. The
+  other fourteen books are unchanged at source. `hpack::max`,
+  `hpack::min`, and `hpack::minus` are one comparison or subtraction
+  on `u64`, and `minus` saturates at zero.
+>>>>>>> origin/main
 
 ## 0.2.0
 

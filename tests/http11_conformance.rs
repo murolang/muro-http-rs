@@ -278,6 +278,44 @@ async fn host_is_required_once_in_http11() {
     rejects(b"GET / HTTP/1.1\r\nHost: a\r\nHost: b\r\n\r\n", 400).await;
 }
 
+/// Send a GET with one Host value and expect 200.
+async fn accepts_host(host: &str) {
+    let (addr, log) = server().await;
+    let req = format!("GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let out = exchange(addr, req.as_bytes()).await;
+    let r = parse_responses(&out, &[]);
+    assert_eq!(r.len(), 1, "Host: {host} -> {r:?}");
+    assert_eq!(r[0].status, 200, "Host: {host} -> {r:?}");
+    assert_eq!(
+        log.lock().unwrap().as_slice(),
+        ["GET /"],
+        "Host: {host} reached the handler incorrectly"
+    );
+}
+
+#[tokio::test]
+async fn host_value_is_one_host() {
+    // The Host automaton is RFC 3986 uri-host plus an optional port.
+    // Rejecting a raw comma in Host is intentional hardening: the book's
+    // reg-name excludes ',' from sub-delims (see hoRegC/hoSubNc in
+    // src/protocol/request.rs), because a comma-joined value is what an
+    // intermediary that wrongly merged duplicate Host lines would
+    // produce, and RFC 9112 3.2 already treats multiple Hosts as 400.
+    // A percent-encoded %2C stays a single reg-name. Space and tab are
+    // not in reg-name, so a whitespace-separated list is also 400.
+    rejects(b"GET / HTTP/1.1\r\nHost: a,b\r\n\r\n", 400).await;
+    rejects(b"GET / HTTP/1.1\r\nHost: a, b\r\n\r\n", 400).await;
+    rejects(b"GET / HTTP/1.1\r\nHost: a b\r\n\r\n", 400).await;
+    rejects(b"GET / HTTP/1.1\r\nHost: a\tb\r\n\r\n", 400).await;
+    accepts_host("example.com").await;
+    accepts_host("example.com:8080").await;
+    accepts_host("127.0.0.1").await;
+    accepts_host("127.0.0.1:8080").await;
+    accepts_host("[::1]").await;
+    accepts_host("[::1]:443").await;
+    accepts_host("example.com%2Cevil").await;
+}
+
 #[tokio::test]
 async fn request_target_forms() {
     let (addr, log) = server().await;
@@ -443,6 +481,23 @@ async fn malformed_chunked_after_large_handoff_is_400() {
 }
 
 #[tokio::test]
+async fn chunked_ext_ows_before_semicolon_is_accepted() {
+    // RFC 9112 7.1.1: chunk-ext = *( BWS ";" BWS chunk-ext-name ... ).
+    // Optional whitespace before the first semicolon is allowed.
+    let (addr, _) = server().await;
+    let req = concat!(
+        "POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+        "5 ;name=value\r\nhello\r\n",
+        "0\r\n\r\n",
+    );
+    let out = exchange(addr, req.as_bytes()).await;
+    let r = parse_responses(&out, &[]);
+    assert_eq!(r.len(), 1, "{r:?}");
+    assert_eq!(r[0].status, 200, "{r:?}");
+    assert_eq!(r[0].body, b"hello");
+}
+
+#[tokio::test]
 async fn chunked_extensions_trailers_and_split_writes() {
     let (addr, _) = server().await;
     let req = concat!(
@@ -476,6 +531,7 @@ async fn malformed_chunked_bodies_are_rejected() {
         "5\r\nhelloXX0\r\n\r\n",                    // data not followed by CRLF
         "-5\r\nhello\r\n0\r\n\r\n",                 // signed size
         "0x5\r\nhello\r\n0\r\n\r\n",                // 0x prefix
+        "5;\r\nhello\r\n0\r\n\r\n",                 // bare chunk-ext semicolon
     ] {
         let req =
             format!("POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n{body}");
