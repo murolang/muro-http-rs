@@ -295,11 +295,13 @@ async fn accepts_host(host: &str) {
 
 #[tokio::test]
 async fn host_value_is_one_host() {
-    // The Host automaton is RFC 3986 uri-host plus an optional port,
-    // except a raw comma: RFC 9110 5.3 / RFC 9112 3.2 combine repeated
-    // Host lines with a comma, so one field that already contains a
-    // comma is treated as more than one host and rejected. A
-    // percent-encoded %2C stays a single reg-name. Space and tab are
+    // The Host automaton is RFC 3986 uri-host plus an optional port.
+    // Rejecting a raw comma in Host is intentional hardening: the book's
+    // reg-name excludes ',' from sub-delims (see hoRegC/hoSubNc in
+    // src/protocol/request.rs), because a comma-joined value is what an
+    // intermediary that wrongly merged duplicate Host lines would
+    // produce, and RFC 9112 3.2 already treats multiple Hosts as 400.
+    // A percent-encoded %2C stays a single reg-name. Space and tab are
     // not in reg-name, so a whitespace-separated list is also 400.
     rejects(b"GET / HTTP/1.1\r\nHost: a,b\r\n\r\n", 400).await;
     rejects(b"GET / HTTP/1.1\r\nHost: a, b\r\n\r\n", 400).await;
