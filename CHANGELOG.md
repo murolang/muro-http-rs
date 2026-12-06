@@ -13,14 +13,19 @@ Callers change nothing. This is additive on 0.3.0.
   host returns request and response buffers to a per-worker pool, and
   the Date header is reused for the current second. `Request` and
   `Response` have no `Drop` impl, so field moves stay valid. Closures
-  that take `Request` by value still compile; `recycling` lets the
-  host reuse request buffers when the handler only borrows.
+  that take `Request` by value still compile; those move fields out,
+  so the host can only recycle empty shells. Use `recycling` for full
+  request-buffer reuse.
 - `Response::bytes` builds a body from a slice. It avoids a fresh
   body allocation only when this worker already has a pooled buffer
-  and the body is at most 64 KiB.
+  and the body is at most 64 KiB. A larger body does not take a pool
+  slot, and recycling an oversized buffer puts a modest empty buffer
+  back so the slot count is conserved.
 - Tests cover a mixed pipelined burst, a mid-burst error close, a
   split two-request prefix, a response larger than the write bound,
-  and a slow reader.
+  a slow reader, a short identical pipeline that exercises typestate
+  on `Drive::Again`, and mixed large and small responses that keep
+  the pool hit rate stable.
 
 ## 0.3.0
 

@@ -8,7 +8,8 @@ use crate::date::imf_fixdate;
 use crate::h2::err_word;
 use crate::h2::headers::{self, Table};
 use crate::handler::{
-    Handler, Header, Request, drop_hop_header, recycle_request, recycle_response,
+    Handler, Header, Request, drop_hop_header, recycle_body, recycle_headers, recycle_request,
+    recycle_response,
 };
 use crate::muro_rt::{muro__slice, muro__slice_of, muro__slice_sub};
 use crate::protocol::h2::{
@@ -900,6 +901,9 @@ impl<H: Handler> Connection<H> {
         };
         let no_body = head || status == 204 || status == 304;
         let content_len = resp.body.len();
+        // Leave body in `resp` when it is not sent, so recycle_response
+        // still sees the real buffer. Take it only when it will be
+        // framed as DATA and recycled after the last frame (or RST).
         let body = if no_body {
             Vec::new()
         } else {
@@ -916,11 +920,13 @@ impl<H: Handler> Connection<H> {
         i: usize,
         status: u16,
         no_body: bool,
-        body: Vec<u8>,
+        mut body: Vec<u8>,
         content_len: usize,
         headers: Vec<Header>,
     ) {
         if self.streams[i].responded || self.streams[i].rst_sent || self.goaway {
+            recycle_headers(headers);
+            recycle_body(body);
             return;
         }
         let mut fields: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
@@ -959,7 +965,13 @@ impl<H: Handler> Connection<H> {
         self.streams[i].resp_block_off = 0;
         self.streams[i].resp_hdr_sent = false;
         self.streams[i].resp_no_body = no_body;
-        self.streams[i].resp_body = if no_body { Vec::new() } else { body };
+        // Header strings were copied into HPACK fields; return them now.
+        recycle_headers(headers);
+        if no_body {
+            recycle_body(body);
+            body = Vec::new();
+        }
+        self.streams[i].resp_body = body;
         self.streams[i].resp_body_off = 0;
         self.streams[i].resp_ready = true;
         self.streams[i].responded = true;
@@ -1069,6 +1081,7 @@ impl<H: Handler> Connection<H> {
             self.streams[i].resp_body_off += room as usize;
             if last {
                 self.streams[i].resp_ready = false;
+                self.recycle_stream_body(i);
             }
             return true;
         }
@@ -1108,9 +1121,16 @@ impl<H: Handler> Connection<H> {
                 && !s.block_drop
                 && s.hdr.is_empty()
             {
+                recycle_body(std::mem::take(&mut s.resp_body));
+                s.resp_body_off = 0;
                 s.used = false;
             }
         }
+    }
+
+    fn recycle_stream_body(&mut self, i: usize) {
+        recycle_body(std::mem::take(&mut self.streams[i].resp_body));
+        self.streams[i].resp_body_off = 0;
     }
 
     fn refuse_new(&mut self, sid: u64, ev: Event) -> Recv {
@@ -1192,6 +1212,7 @@ impl<H: Handler> Connection<H> {
 
     fn alloc_stream(&mut self, id: u64) -> Option<usize> {
         if let Some(i) = self.streams.iter().position(|s| !s.used) {
+            self.recycle_stream_body(i);
             self.streams[i] = Stream::new(id, self.peer_init_window as i64);
             return Some(i);
         }
@@ -1212,6 +1233,7 @@ impl<H: Handler> Connection<H> {
         }
         self.streams[i].rst_sent = true;
         self.streams[i].resp_ready = false;
+        self.recycle_stream_body(i);
         let sid = self.streams[i].id;
         self.emit_rst(sid, code);
     }

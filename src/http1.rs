@@ -13,8 +13,9 @@ use crate::book::{
 };
 use crate::date::{imf_fixdate, with_imf_fixdate};
 use crate::handler::{
-    Handler, Header, Request, Response, drop_hop_header, pooled_copy, pooled_from_bytes,
-    recycle_request, recycle_response, take_body, take_headers,
+    Handler, Header, RecycleRequest, Request, Response, drop_hop_header, pooled_copy,
+    pooled_from_bytes, recycle_body, recycle_request, recycle_response, take_body, take_body_for,
+    take_headers,
 };
 use crate::muro_rt::muro__slice_of;
 use crate::protocol::render;
@@ -316,12 +317,13 @@ where
     }
 
     async fn upgrade(self, (req, seed): (Request, Vec<u8>)) -> io::Result<()> {
+        let req = RecycleRequest::new(req);
         let Some(wsh) = self.ws else {
             return Ok(());
         };
         let io: ws::Upgraded = Box::new(self.io);
         let sock = WebSocket::from_raw(io, ws::Role::Server, wsh.config(), seed);
-        wsh.serve(req, sock).await;
+        wsh.serve(req.take(), sock).await;
         Ok(())
     }
 
@@ -418,6 +420,18 @@ where
         self.remember_complete(&req, end);
         let (method, target, path, query, version, headers) = self.fields_for(&req, end);
         if body.len() as u64 > self.cfg.max_body {
+            recycle_request(Request {
+                method,
+                target,
+                path,
+                query,
+                version,
+                scheme: String::new(),
+                headers,
+                body,
+                peer: None,
+                stream_id: 0,
+            });
             return self.fail_status(413).await;
         }
         let head = method.eq_ignore_ascii_case("HEAD");
@@ -507,14 +521,11 @@ where
             if hend.saturating_add(cl) > end {
                 return Err(());
             }
-            let mut body = take_body();
-            body.clear();
+            let mut body = take_body_for(cl);
             body.extend_from_slice(&pending[hend..hend + cl]);
             return Ok(body);
         }
-        let mut body = take_body();
-        body.clear();
-        Ok(body)
+        Ok(take_body_for(0))
     }
 
     /// Remember a complete handler frame. A miss leaves the previous
@@ -628,13 +639,16 @@ where
     }
 
     async fn try_upgrade(&mut self, request: Request, tail: Vec<u8>) -> io::Result<Drive> {
+        // RecycleRequest recycles on every exit except take(), so a
+        // failed flush or a `?` write cannot drop the request unpooled.
+        let request = RecycleRequest::new(request);
         let Some(wsh) = self.ws.as_ref() else {
             return Ok(Drive::Close);
         };
-        let accepted = ws::handshake::validate(&request).and_then(|key| {
-            let proto = wsh.accept(&request)?;
+        let accepted = ws::handshake::validate(request.get()).and_then(|key| {
+            let proto = wsh.accept(request.get())?;
             if let Some(p) = proto.as_deref() {
-                let offered = ws::handshake::offered_protocols(&request);
+                let offered = ws::handshake::offered_protocols(request.get());
                 if !offered.iter().any(|o| o == p) {
                     let mut r = Response::text(500, "subprotocol was not offered\n");
                     r.close = true;
@@ -652,14 +666,13 @@ where
                     ws::handshake::switching_protocols(&key, proto.as_deref(), &imf_fixdate());
                 self.io.write_all(&head).await?;
                 self.io.flush().await?;
-                Ok(Drive::Upgrade(Box::new((request, tail))))
+                Ok(Drive::Upgrade(Box::new((request.take(), tail))))
             }
             Err(resp) => {
                 with_imf_fixdate(|date| {
                     append_response(&mut self.out, &resp, true, false, date);
                 });
                 recycle_response(resp);
-                recycle_request(request);
                 let _ = self.flush_out().await;
                 self.graceful_close().await;
                 Ok(Drive::Close)
@@ -785,32 +798,51 @@ async fn read_into<R: AsyncRead + Unpin>(io: &mut R, buf: &mut Vec<u8>) -> io::R
     Pin::new(io).read_buf(buf).await
 }
 
-fn decode_chunked(mut s: &[u8]) -> Result<Vec<u8>, ()> {
+fn decode_chunked(s: &[u8]) -> Result<Vec<u8>, ()> {
+    match decode_chunked_inner(s) {
+        Ok(out) => Ok(out),
+        Err(out) => {
+            recycle_body(out);
+            Err(())
+        }
+    }
+}
+
+fn decode_chunked_inner(mut s: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     // Stay as strict as the book: only CRLF line endings, and no
     // whitespace inside the chunk-size hex. Optional BWS is allowed
     // after the size, before a chunk-ext semicolon (RFC 9112 7.1.1).
     let mut out = take_body();
     out.clear();
     loop {
-        let line = crlf_line(&mut s)?;
-        let size = parse_chunk_size(line)?;
+        let line = match crlf_line(&mut s) {
+            Ok(line) => line,
+            Err(()) => return Err(out),
+        };
+        let size = match parse_chunk_size(line) {
+            Ok(size) => size,
+            Err(()) => return Err(out),
+        };
         if size == 0 {
             loop {
-                let line = crlf_line(&mut s)?;
+                let line = match crlf_line(&mut s) {
+                    Ok(line) => line,
+                    Err(()) => return Err(out),
+                };
                 if line.is_empty() {
                     return Ok(out);
                 }
             }
         }
         if s.len() < size + 2 {
-            return Err(());
+            return Err(out);
         }
         out.extend_from_slice(&s[..size]);
         s = &s[size..];
         if s.starts_with(b"\r\n") {
             s = &s[2..];
         } else {
-            return Err(());
+            return Err(out);
         }
     }
 }

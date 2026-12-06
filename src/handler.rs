@@ -98,17 +98,42 @@ fn recycle_header_vec(v: Vec<Header>) {
     });
 }
 
+/// Largest body the pool will hold. A larger buffer is not taken from
+/// the pool, and if one grows past this, recycle puts a modest empty
+/// buffer back so the slot count is conserved.
+pub(crate) const BODY_POOL_MAX: usize = 64 * 1024;
+
 pub(crate) fn take_body() -> Vec<u8> {
     let taken = BODIES.with(|pool| pool.borrow_mut().pop());
     pool_take(taken.is_some());
     taken.unwrap_or_default()
 }
 
-fn recycle_body(mut body: Vec<u8>) {
-    if body.capacity() == 0 || body.capacity() > 64 * 1024 {
+/// Take a pooled body only when `len` is within [`BODY_POOL_MAX`].
+/// Larger sizes allocate a fresh buffer so they do not drain a slot.
+pub(crate) fn take_body_for(len: usize) -> Vec<u8> {
+    if len > BODY_POOL_MAX {
+        return Vec::with_capacity(len);
+    }
+    let mut body = take_body();
+    body.clear();
+    if body.capacity() < len {
+        body.reserve(len);
+    }
+    body
+}
+
+pub(crate) fn recycle_body(mut body: Vec<u8>) {
+    if body.capacity() == 0 {
         return;
     }
-    body.clear();
+    if body.capacity() > BODY_POOL_MAX {
+        // Drop the oversized allocation and put a modest empty buffer
+        // back so a prior take_body() does not drain the pool.
+        body = Vec::with_capacity(128);
+    } else {
+        body.clear();
+    }
     BODIES.with(|pool| {
         let mut pool = pool.borrow_mut();
         if pool.len() < 32 {
@@ -203,8 +228,7 @@ impl Response {
     /// a pooled buffer and `body` is at most 64 KiB (the pool keeps no
     /// larger buffer).
     pub fn bytes(status: u16, content_type: &str, body: &[u8]) -> Self {
-        let mut owned = take_body();
-        owned.clear();
+        let mut owned = take_body_for(body.len());
         owned.extend_from_slice(body);
         let mut headers = take_headers();
         headers.clear();
@@ -242,8 +266,9 @@ pub trait Handler: Clone + Send + Sync + 'static {
     fn handle(&self, req: Request) -> Response;
 
     /// Called by the host, which then returns `req`'s buffers to the
-    /// pool. The default moves the fields into [`handle`]. Prefer
-    /// [`recycling`] so those buffers can be reused.
+    /// pool. The default moves the fields into [`handle`], so the host
+    /// can only recycle empty shells. Prefer [`recycling`] for full
+    /// request-buffer reuse.
     fn handle_mut(&self, req: &mut Request) -> Response {
         self.handle(Request {
             method: std::mem::take(&mut req.method),
@@ -270,7 +295,9 @@ where
 }
 
 /// Wraps a handler that borrows the request so the host can return
-/// request buffers to the pool after it returns. Closures that move a
+/// request buffers to the pool after it returns. The default
+/// `Fn(Request)` impl moves fields into the closure, so those buffers
+/// cannot be reused; use this for full reuse. Closures that move a
 /// field should use [`std::mem::take`]. Existing `Fn(Request)` handlers
 /// stay valid and need no change.
 pub fn recycling<F>(f: F) -> impl Handler
@@ -298,6 +325,14 @@ where
     }
 }
 
+pub(crate) fn recycle_headers(mut headers: Vec<Header>) {
+    for header in headers.drain(..) {
+        recycle_string(header.name);
+        recycle_string(header.value);
+    }
+    recycle_header_vec(headers);
+}
+
 pub(crate) fn recycle_request(req: Request) {
     recycle_string(req.method);
     recycle_string(req.target);
@@ -305,24 +340,43 @@ pub(crate) fn recycle_request(req: Request) {
     recycle_string(req.query);
     recycle_string(req.version);
     recycle_string(req.scheme);
-    let mut headers = req.headers;
-    for header in headers.drain(..) {
-        recycle_string(header.name);
-        recycle_string(header.value);
-    }
-    recycle_header_vec(headers);
+    recycle_headers(req.headers);
     recycle_body(req.body);
 }
 
 pub(crate) fn recycle_response(resp: Response) {
     recycle_string(resp.reason);
-    let mut headers = resp.headers;
-    for header in headers.drain(..) {
-        recycle_string(header.name);
-        recycle_string(header.value);
-    }
-    recycle_header_vec(headers);
+    recycle_headers(resp.headers);
     recycle_body(resp.body);
+}
+
+/// Recycles a [`Request`] when dropped, unless [`RecycleRequest::take`]
+/// has already handed it off. Used so upgrade and I/O error paths
+/// cannot skip a recycle.
+pub(crate) struct RecycleRequest {
+    req: Option<Request>,
+}
+
+impl RecycleRequest {
+    pub(crate) fn new(req: Request) -> Self {
+        Self { req: Some(req) }
+    }
+
+    pub(crate) fn get(&self) -> &Request {
+        self.req.as_ref().expect("request already taken")
+    }
+
+    pub(crate) fn take(mut self) -> Request {
+        self.req.take().expect("request already taken")
+    }
+}
+
+impl Drop for RecycleRequest {
+    fn drop(&mut self) {
+        if let Some(req) = self.req.take() {
+            recycle_request(req);
+        }
+    }
 }
 
 pub(crate) fn drop_hop_header(name: &str) -> bool {
