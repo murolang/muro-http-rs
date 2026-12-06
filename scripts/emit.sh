@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerate src/muro_rt.rs and src/protocol/*.rs from a muro-http checkout.
-# Requires a compiled Muro compiler (0.25.5 or later) with --backend rust,
-# --runtime-module, --emit-runtime, and --fuel.
+# Requires a compiled Muro compiler (0.26.7 or later) with --backend rust,
+# --runtime-module, --emit-runtime, and --fuel. `Nat` is a checked `u64`.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -118,7 +118,7 @@ PY
 # emitted folds clone a view for every byte they visit, and an `Arc`
 # clone is an atomic read-modify-write. The host keeps each connection
 # on the worker thread that accepted it (a `LocalSet`), so these values
-# never cross threads. `Nat`, `Erased`, and `Stream` stay `Arc`.
+# never cross threads. `Nat` is a `u64`. `Erased` and `Stream` stay `Arc`.
 python3 - "${ROOT}/src/muro_rt.rs" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])

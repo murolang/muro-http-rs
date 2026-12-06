@@ -110,109 +110,25 @@ pub fn muro__reveal<
     }
 }
 
-#[derive(::std::clone::Clone)]
-pub struct muro__Nat(pub ::std::sync::Arc<muro__NatNode>);
-#[derive(::std::clone::Clone)]
-pub enum muro__NatNode {
-    muro__tag_zero,
-    muro__tag_suc(muro__Nat),
-}
+pub type muro__Nat = ::std::primitive::u64;
 
 pub fn muro__zero() -> muro__Nat {
-    muro__Nat(::std::sync::Arc::new(muro__NatNode::muro__tag_zero))
+    0
 }
 
 pub fn muro__suc(muro__n: muro__Nat) -> muro__Nat {
-    muro__Nat(::std::sync::Arc::new(muro__NatNode::muro__tag_suc(muro__n)))
+    match muro__n.checked_add(1) {
+        ::std::option::Option::Some(muro__k) => muro__k,
+        ::std::option::Option::None => panic!("muro Nat overflow"),
+    }
 }
 
-pub fn muro__from_u64(mut muro__k: ::std::primitive::u64) -> muro__Nat {
-    let mut muro__n = muro__zero();
-    while muro__k > 0 {
-        muro__n = muro__suc(muro__n);
-        muro__k -= 1;
-    }
-    muro__n
+pub fn muro__from_u64(muro__k: ::std::primitive::u64) -> muro__Nat {
+    muro__k
 }
 
 pub fn muro__to_u64(muro__n: &muro__Nat) -> ::std::primitive::u64 {
-    let mut muro__k = 0u64;
-    let mut muro__n = muro__n.clone();
-    loop {
-        match &*muro__n.0 {
-            muro__NatNode::muro__tag_zero => return muro__k,
-            muro__NatNode::muro__tag_suc(muro__p) => {
-                muro__k += 1;
-                muro__n = muro__p.clone();
-            }
-        }
-    }
-}
-
-// A derived `PartialEq`, `Debug`, or `Drop` walks one `suc` per call.
-// `100000`, the largest `Nat` a Rust test builds, overflows that walk.
-// `Debug` prints the count, which is what `assert_eq!` writes on failure.
-impl ::std::cmp::PartialEq for muro__Nat {
-    fn eq(&self, other: &Self) -> bool {
-        let mut muro__a = self.clone();
-        let mut muro__b = other.clone();
-        loop {
-            match (&*muro__a.0, &*muro__b.0) {
-                (muro__NatNode::muro__tag_zero, muro__NatNode::muro__tag_zero) => return true,
-                (muro__NatNode::muro__tag_suc(muro__p), muro__NatNode::muro__tag_suc(muro__q)) => {
-                    muro__a = muro__p.clone();
-                    muro__b = muro__q.clone();
-                }
-                _ => return false,
-            }
-        }
-    }
-}
-
-impl ::std::fmt::Debug for muro__Nat {
-    fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-        let mut muro__n = self.clone();
-        let mut muro__k: ::std::primitive::u64 = 0;
-        loop {
-            match &*muro__n.0 {
-                muro__NatNode::muro__tag_zero => {
-                    return ::std::write!(f, "muro__Nat({})", muro__k);
-                }
-                muro__NatNode::muro__tag_suc(muro__p) => {
-                    if muro__k == ::std::primitive::u64::MAX {
-                        return f.write_str("muro__Nat(max)");
-                    }
-                    muro__k += 1;
-                    muro__n = muro__p.clone();
-                }
-            }
-        }
-    }
-}
-
-impl ::std::ops::Drop for muro__Nat {
-    fn drop(&mut self) {
-        if ::std::sync::Arc::strong_count(&self.0) != 1 {
-            return;
-        }
-        if matches!(&*self.0, muro__NatNode::muro__tag_zero) {
-            return;
-        }
-        let muro__s = muro__zero();
-        let mut muro__n = ::std::mem::replace(&mut self.0, muro__s.0.clone());
-        loop {
-            if ::std::sync::Arc::strong_count(&muro__n) != 1 {
-                return;
-            }
-            match ::std::sync::Arc::try_unwrap(muro__n) {
-                ::std::result::Result::Ok(muro__NatNode::muro__tag_zero) => return,
-                ::std::result::Result::Ok(muro__NatNode::muro__tag_suc(mut muro__p)) => {
-                    muro__n = ::std::mem::replace(&mut muro__p.0, muro__s.0.clone());
-                }
-                ::std::result::Result::Err(_) => return,
-            }
-        }
-    }
+    *muro__n
 }
 
 #[derive(::std::clone::Clone, ::std::marker::Copy, ::std::cmp::PartialEq, ::std::fmt::Debug)]
@@ -646,7 +562,10 @@ pub fn muro__str_cat(a: muro__str, b: muro__str) -> muro__str {
 
 // Counts Unicode scalars. A `muro__str` holds a `str`, so it is well-formed UTF-8.
 pub fn muro__str_len(s: &str) -> muro__Nat {
-    muro__from_u64(s.chars().count() as u64)
+    match ::std::primitive::u64::try_from(s.chars().count()) {
+        ::std::result::Result::Ok(muro__k) => muro__k,
+        ::std::result::Result::Err(_) => panic!("muro Nat overflow"),
+    }
 }
 pub fn muro__str_bytes(s: muro__str) -> muro__slice {
     match s.buf {
