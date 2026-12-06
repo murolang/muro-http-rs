@@ -28,9 +28,12 @@ Callers change nothing.
   initial max frame size that decodes is a 431, not a connection error.
   A block that does not decode is still a compression error, and the
   header block across CONTINUATION frames is still bounded at 64 KiB.
-  `h2::decode_limited` returns the list size and an `over` flag;
-  `h2::decode` is unchanged and treats an over-budget block as
-  ENHANCE_YOUR_CALM.
+  `h2::decode_limited` returns the list size and an `over` flag.
+  `h2::decode` keeps its signature but now returns ENHANCE_YOUR_CALM
+  (11) when a header list is over the 32 KiB budget or over 1,024
+  fields.
+- The HTTP/1 preface sniffer ignores one leading empty line (RFC 9112
+  section 2.2, `src/http1.rs`). A connection preface is still HTTP/2.
 - The crate manifest now sets `documentation`, `homepage`, and
   `repository`.
 - `tests/conformance_vectors.rs` sends the corpus in
