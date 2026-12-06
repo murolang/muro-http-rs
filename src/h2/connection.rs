@@ -7,7 +7,9 @@
 use crate::date::imf_fixdate;
 use crate::h2::err_word;
 use crate::h2::headers::{self, Table};
-use crate::handler::{Handler, Header, Request, drop_hop_header, recycle_response};
+use crate::handler::{
+    Handler, Header, Request, drop_hop_header, recycle_request, recycle_response,
+};
 use crate::muro_rt::{muro__slice, muro__slice_of, muro__slice_sub};
 use crate::protocol::h2::{
     self, Class, ErrCode, Event, Fault, FrameType, Preface, Role, StreamState,
@@ -889,7 +891,8 @@ impl<H: Handler> Connection<H> {
             stream_id: self.streams[i].id,
         };
         let head = req.is_head();
-        let mut resp = self.handler.handle(req);
+        let mut req = req;
+        let mut resp = self.handler.handle_mut(&mut req);
         let status = if (100..=999).contains(&resp.status) {
             resp.status
         } else {
@@ -905,6 +908,7 @@ impl<H: Handler> Connection<H> {
         let headers = std::mem::take(&mut resp.headers);
         self.queue_response(i, status, no_body, body, content_len, headers);
         recycle_response(resp);
+        recycle_request(req);
     }
 
     fn queue_response(

@@ -9,10 +9,12 @@ Callers change nothing. This is additive on 0.3.0.
 
 - Faster HTTP/1.1 keep-alive and pipelining. Responses in a burst are
   written together. The connection keeps one buffer and a cursor, and
-  the book still frames each request. Request and response buffers are
-  pooled after the host serializes a response, and the Date header is
-  reused for the current second. `Request` and `Response` have no
-  `Drop` impl, so field moves stay valid.
+  the book still frames each request. After the handler returns, the
+  host returns request and response buffers to a per-worker pool, and
+  the Date header is reused for the current second. `Request` and
+  `Response` have no `Drop` impl, so field moves stay valid. Closures
+  that take `Request` by value still compile; `recycling` lets the
+  host reuse request buffers when the handler only borrows.
 - `Response::bytes` builds a body from a slice. It avoids a fresh
   body allocation only when this worker already has a pooled buffer
   and the body is at most 64 KiB.

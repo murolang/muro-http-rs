@@ -14,7 +14,7 @@ use crate::book::{
 use crate::date::{imf_fixdate, with_imf_fixdate};
 use crate::handler::{
     Handler, Header, Request, Response, drop_hop_header, pooled_copy, pooled_from_bytes,
-    recycle_response, take_body, take_headers,
+    recycle_request, recycle_response, take_body, take_headers,
 };
 use crate::muro_rt::muro__slice_of;
 use crate::protocol::render;
@@ -438,7 +438,8 @@ where
             let tail = self.pending()[end..].to_vec();
             return self.try_upgrade(request, tail).await;
         }
-        let response = self.handler.handle(request);
+        let mut request = request;
+        let response = self.handler.handle_mut(&mut request);
         let close =
             response.close || !http11 || (400..600).contains(&response.status) || req.keep == 1;
         let wrote = book::hand(req, close, false, true, false, 0, http11, head, true);
@@ -447,6 +448,7 @@ where
             append_response(&mut self.out, &response, close, head, date);
         });
         recycle_response(response);
+        recycle_request(request);
         let n = (self.out.len() - before) as u64;
         if self.out.len() >= OUT_BOUND && self.flush_out().await.is_err() {
             self.graceful_close().await;
@@ -656,6 +658,8 @@ where
                 with_imf_fixdate(|date| {
                     append_response(&mut self.out, &resp, true, false, date);
                 });
+                recycle_response(resp);
+                recycle_request(request);
                 let _ = self.flush_out().await;
                 self.graceful_close().await;
                 Ok(Drive::Close)

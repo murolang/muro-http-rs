@@ -9,10 +9,46 @@ thread_local! {
     static BODIES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
 }
 
+fn pool_stats_on() -> bool {
+    static ON: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+    match ON.load(std::sync::atomic::Ordering::Relaxed) {
+        2 => true,
+        1 => false,
+        _ => {
+            let on = std::env::var_os("MURO_HTTP_POOL_STATS").is_some();
+            ON.store(if on { 2 } else { 1 }, std::sync::atomic::Ordering::Relaxed);
+            on
+        }
+    }
+}
+
+fn pool_take(hit: bool) {
+    if !pool_stats_on() {
+        return;
+    }
+    if hit {
+        POOL_HIT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    } else {
+        POOL_MISS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+static POOL_HIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static POOL_MISS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Hits and misses of the request/response buffer pools in this process.
+/// Only counted when `MURO_HTTP_POOL_STATS` is set.
+pub fn pool_stats() -> (u64, u64) {
+    (
+        POOL_HIT.load(std::sync::atomic::Ordering::Relaxed),
+        POOL_MISS.load(std::sync::atomic::Ordering::Relaxed),
+    )
+}
+
 fn take_string() -> String {
-    STRINGS
-        .with(|pool| pool.borrow_mut().pop())
-        .unwrap_or_default()
+    let taken = STRINGS.with(|pool| pool.borrow_mut().pop());
+    pool_take(taken.is_some());
+    taken.unwrap_or_default()
 }
 
 fn recycle_string(s: String) {
@@ -45,9 +81,9 @@ pub(crate) fn pooled_from_bytes(bytes: &[u8]) -> String {
 }
 
 pub(crate) fn take_headers() -> Vec<Header> {
-    HEADERS
-        .with(|pool| pool.borrow_mut().pop())
-        .unwrap_or_default()
+    let taken = HEADERS.with(|pool| pool.borrow_mut().pop());
+    pool_take(taken.is_some());
+    taken.unwrap_or_default()
 }
 
 fn recycle_header_vec(v: Vec<Header>) {
@@ -63,9 +99,9 @@ fn recycle_header_vec(v: Vec<Header>) {
 }
 
 pub(crate) fn take_body() -> Vec<u8> {
-    BODIES
-        .with(|pool| pool.borrow_mut().pop())
-        .unwrap_or_default()
+    let taken = BODIES.with(|pool| pool.borrow_mut().pop());
+    pool_take(taken.is_some());
+    taken.unwrap_or_default()
 }
 
 fn recycle_body(mut body: Vec<u8>) {
@@ -204,6 +240,24 @@ impl Response {
 /// A request handler. Must be cheap to clone (or wrap in `Arc`).
 pub trait Handler: Clone + Send + Sync + 'static {
     fn handle(&self, req: Request) -> Response;
+
+    /// Called by the host, which then returns `req`'s buffers to the
+    /// pool. The default moves the fields into [`handle`]. Prefer
+    /// [`recycling`] so those buffers can be reused.
+    fn handle_mut(&self, req: &mut Request) -> Response {
+        self.handle(Request {
+            method: std::mem::take(&mut req.method),
+            target: std::mem::take(&mut req.target),
+            path: std::mem::take(&mut req.path),
+            query: std::mem::take(&mut req.query),
+            version: std::mem::take(&mut req.version),
+            scheme: std::mem::take(&mut req.scheme),
+            headers: std::mem::take(&mut req.headers),
+            body: std::mem::take(&mut req.body),
+            peer: req.peer,
+            stream_id: req.stream_id,
+        })
+    }
 }
 
 impl<F> Handler for F
@@ -213,6 +267,51 @@ where
     fn handle(&self, req: Request) -> Response {
         self(req)
     }
+}
+
+/// Wraps a handler that borrows the request so the host can return
+/// request buffers to the pool after it returns. Closures that move a
+/// field should use [`std::mem::take`]. Existing `Fn(Request)` handlers
+/// stay valid and need no change.
+pub fn recycling<F>(f: F) -> impl Handler
+where
+    F: Fn(&mut Request) -> Response + Clone + Send + Sync + 'static,
+{
+    Recycle(f)
+}
+
+#[derive(Clone)]
+struct Recycle<F>(F);
+
+impl<F> Handler for Recycle<F>
+where
+    F: Fn(&mut Request) -> Response + Clone + Send + Sync + 'static,
+{
+    fn handle(&self, mut req: Request) -> Response {
+        let resp = (self.0)(&mut req);
+        recycle_request(req);
+        resp
+    }
+
+    fn handle_mut(&self, req: &mut Request) -> Response {
+        (self.0)(req)
+    }
+}
+
+pub(crate) fn recycle_request(req: Request) {
+    recycle_string(req.method);
+    recycle_string(req.target);
+    recycle_string(req.path);
+    recycle_string(req.query);
+    recycle_string(req.version);
+    recycle_string(req.scheme);
+    let mut headers = req.headers;
+    for header in headers.drain(..) {
+        recycle_string(header.name);
+        recycle_string(header.value);
+    }
+    recycle_header_vec(headers);
+    recycle_body(req.body);
 }
 
 pub(crate) fn recycle_response(resp: Response) {

@@ -113,6 +113,12 @@ async fn main() -> std::io::Result<()> {
 fresh body allocation only when this worker already has a pooled
 buffer and the body is at most 64 KiB.
 
+The host returns request and response buffers to that pool after the
+handler returns. `Request` and `Response` have no `Drop` impl, so
+moving a field remains valid. `recycling` wraps a handler that borrows
+the request so those request buffers can be reused; a plain
+`Fn(Request)` handler is unchanged.
+
 On HTTP/1.1, ready responses in a burst are written together. The
 host flushes once the coalesced output reaches 16 KiB (`OUT_BOUND` in
 `src/http1.rs`). That value is a flush threshold, not a hard cap: the
