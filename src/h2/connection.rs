@@ -889,7 +889,7 @@ impl<H: Handler> Connection<H> {
             stream_id: self.streams[i].id,
         };
         let head = req.is_head();
-        let resp = self.handler.handle(req);
+        let mut resp = self.handler.handle(req);
         let status = if (100..=999).contains(&resp.status) {
             resp.status
         } else {
@@ -902,7 +902,8 @@ impl<H: Handler> Connection<H> {
         } else {
             resp.body.clone()
         };
-        self.queue_response(i, status, no_body, body, content_len, resp.headers);
+        let headers = std::mem::take(&mut resp.headers);
+        self.queue_response(i, status, no_body, body, content_len, headers);
     }
 
     fn queue_response(

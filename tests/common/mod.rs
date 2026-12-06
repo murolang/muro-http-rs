@@ -66,8 +66,9 @@ pub fn hello(_: muro_http::Request) -> Response {
     Response::text(200, "hello\n")
 }
 
-pub fn echo(req: muro_http::Request) -> Response {
-    Response::new(200, req.body).with_header("content-type", "application/octet-stream")
+pub fn echo(mut req: muro_http::Request) -> Response {
+    Response::new(200, std::mem::take(&mut req.body))
+        .with_header("content-type", "application/octet-stream")
 }
 
 pub async fn exchange(addr: SocketAddr, req: &[u8]) -> Vec<u8> {

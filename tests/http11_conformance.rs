@@ -88,14 +88,18 @@ fn parse_responses(mut buf: &[u8], head: &[bool]) -> Vec<Resp> {
 fn recorder() -> (impl muro_http::Handler, Arc<Mutex<Vec<String>>>) {
     let log = Arc::new(Mutex::new(Vec::new()));
     let l = Arc::clone(&log);
-    let h = move |req: Request| {
+    let h = move |mut req: Request| {
         l.lock()
             .unwrap()
             .push(format!("{} {}", req.method, req.target));
-        match req.path.as_str() {
+        // `Request` recycles its buffers on drop, so take the fields
+        // this arm still needs instead of moving them out.
+        let path = std::mem::take(&mut req.path);
+        let body = std::mem::take(&mut req.body);
+        match path.as_str() {
             "/204" => Response::new(204, Vec::new()),
             "/304" => Response::new(304, Vec::new()),
-            "/echo" => Response::new(200, req.body)
+            "/echo" => Response::new(200, body)
                 .with_header("content-type", "application/octet-stream")
                 // Hop-by-hop and framing headers from a handler are dropped.
                 .with_header("transfer-encoding", "chunked")
@@ -105,9 +109,9 @@ fn recorder() -> (impl muro_http::Handler, Arc<Mutex<Vec<String>>>) {
                 format!(
                     "{} {} q={} len={}\n",
                     req.method,
-                    req.path,
+                    path,
                     req.query,
-                    req.body.len()
+                    body.len()
                 ),
             ),
         }

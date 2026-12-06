@@ -102,12 +102,13 @@ async fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn hello(req: muro_http::Request) -> Response {
+fn hello(mut req: muro_http::Request) -> Response {
     if req.path == "/health" || req.path == "/" || req.path.is_empty() {
-        Response::text(200, "hello\n")
+        Response::bytes(200, "text/plain; charset=utf-8", b"hello\n")
     } else if req.method.eq_ignore_ascii_case("POST") {
-        Response::new(200, req.body).with_header("content-type", "application/octet-stream")
+        Response::new(200, std::mem::take(&mut req.body))
+            .with_header("content-type", "application/octet-stream")
     } else {
-        Response::text(404, "not found\n")
+        Response::bytes(404, "text/plain; charset=utf-8", b"not found\n")
     }
 }

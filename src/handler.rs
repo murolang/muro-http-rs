@@ -1,6 +1,85 @@
 //! The host-facing request and response types, and the handler trait.
 
+use std::cell::RefCell;
 use std::net::SocketAddr;
+
+thread_local! {
+    static STRINGS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static HEADERS: RefCell<Vec<Vec<Header>>> = const { RefCell::new(Vec::new()) };
+    static BODIES: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
+}
+
+fn take_string() -> String {
+    STRINGS
+        .with(|pool| pool.borrow_mut().pop())
+        .unwrap_or_default()
+}
+
+fn recycle_string(s: String) {
+    if s.capacity() == 0 || s.capacity() > 4096 {
+        return;
+    }
+    STRINGS.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if pool.len() < 64 {
+            pool.push(s);
+        }
+    });
+}
+
+pub(crate) fn pooled_copy(src: &str) -> String {
+    let mut s = take_string();
+    s.clear();
+    s.push_str(src);
+    s
+}
+
+pub(crate) fn pooled_from_bytes(bytes: &[u8]) -> String {
+    let mut s = take_string();
+    s.clear();
+    match std::str::from_utf8(bytes) {
+        Ok(text) => s.push_str(text),
+        Err(_) => s.push_str(&String::from_utf8_lossy(bytes)),
+    }
+    s
+}
+
+pub(crate) fn take_headers() -> Vec<Header> {
+    HEADERS
+        .with(|pool| pool.borrow_mut().pop())
+        .unwrap_or_default()
+}
+
+fn recycle_header_vec(v: Vec<Header>) {
+    if v.capacity() == 0 || v.capacity() > 128 {
+        return;
+    }
+    HEADERS.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if pool.len() < 32 {
+            pool.push(v);
+        }
+    });
+}
+
+pub(crate) fn take_body() -> Vec<u8> {
+    BODIES
+        .with(|pool| pool.borrow_mut().pop())
+        .unwrap_or_default()
+}
+
+fn recycle_body(mut body: Vec<u8>) {
+    if body.capacity() == 0 || body.capacity() > 64 * 1024 {
+        return;
+    }
+    body.clear();
+    BODIES.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        if pool.len() < 32 {
+            pool.push(body);
+        }
+    });
+}
 
 /// One HTTP header. Names are compared case-insensitively.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +131,23 @@ impl Request {
     }
 }
 
+impl Drop for Request {
+    fn drop(&mut self) {
+        recycle_string(std::mem::take(&mut self.method));
+        recycle_string(std::mem::take(&mut self.target));
+        recycle_string(std::mem::take(&mut self.path));
+        recycle_string(std::mem::take(&mut self.query));
+        recycle_string(std::mem::take(&mut self.version));
+        recycle_string(std::mem::take(&mut self.scheme));
+        for mut header in self.headers.drain(..) {
+            recycle_string(std::mem::take(&mut header.name));
+            recycle_string(std::mem::take(&mut header.value));
+        }
+        recycle_header_vec(std::mem::take(&mut self.headers));
+        recycle_body(std::mem::take(&mut self.body));
+    }
+}
+
 /// A handler response. The host writes `Connection`, `Content-Length`
 /// (or HTTP/2 framing), and `Date` itself; those names in `headers` are
 /// dropped.
@@ -78,11 +174,30 @@ impl Response {
 
     pub fn text(status: u16, body: impl Into<String>) -> Self {
         let body = body.into();
+        let resp = Self::bytes(status, "text/plain; charset=utf-8", body.as_bytes());
+        recycle_string(body);
+        resp
+    }
+
+    /// Status, one `content-type` header, and a body copied from `body`.
+    /// Buffers come from a per-thread pool after the first response.
+    pub fn bytes(status: u16, content_type: &str, body: &[u8]) -> Self {
+        let mut owned = take_body();
+        owned.clear();
+        owned.extend_from_slice(body);
+        let mut headers = take_headers();
+        headers.clear();
+        if !content_type.is_empty() {
+            headers.push(Header {
+                name: pooled_copy("content-type"),
+                value: pooled_copy(content_type),
+            });
+        }
         Self {
             status,
             reason: String::new(),
-            headers: vec![Header::new("content-type", "text/plain; charset=utf-8")],
-            body: body.into_bytes(),
+            headers,
+            body: owned,
             close: false,
         }
     }
@@ -98,6 +213,18 @@ impl Response {
         } else {
             self.reason.as_str()
         }
+    }
+}
+
+impl Drop for Response {
+    fn drop(&mut self) {
+        recycle_string(std::mem::take(&mut self.reason));
+        for mut header in self.headers.drain(..) {
+            recycle_string(std::mem::take(&mut header.name));
+            recycle_string(std::mem::take(&mut header.value));
+        }
+        recycle_header_vec(std::mem::take(&mut self.headers));
+        recycle_body(std::mem::take(&mut self.body));
     }
 }
 
