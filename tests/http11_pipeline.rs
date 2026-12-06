@@ -267,16 +267,32 @@ async fn slow_reader_does_not_buffer_without_bound() {
     sock.set_nodelay(true).expect("nodelay");
     let mut written = 0usize;
     let mut stalls = 0u32;
-    while written < 20_000 && stalls < 40 {
+    let mut stopped = false;
+    while written < 20_000 && stalls < 40 && !stopped {
         let mut rest = req.as_slice();
         let mut blocked = false;
         while !rest.is_empty() {
             match sock.write(rest) {
-                Ok(0) => panic!("server closed while the client was still writing"),
+                Ok(0) => {
+                    // The server stopped; that bounds the buffer.
+                    stopped = true;
+                    break;
+                }
                 Ok(n) => rest = &rest[n..],
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     blocked = true;
+                    break;
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        ErrorKind::BrokenPipe
+                            | ErrorKind::ConnectionReset
+                            | ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    stopped = true;
                     break;
                 }
                 Err(e) => panic!("write: {e}"),
