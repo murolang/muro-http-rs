@@ -98,6 +98,20 @@ impl Stream {
         }
     }
 
+    /// Drop every buffer the stream still holds. The slot stays in the
+    /// table until it is reused, so a finished or abandoned stream must
+    /// not keep its request fields, header block, or response block
+    /// alive in the meantime. Bodies go back to the pool.
+    fn clear_buffers(&mut self) {
+        self.fields = Vec::new();
+        self.hdr = Vec::new();
+        self.resp_block = Vec::new();
+        self.resp_block_off = 0;
+        recycle_body(std::mem::take(&mut self.req_body));
+        recycle_body(std::mem::take(&mut self.resp_body));
+        self.resp_body_off = 0;
+    }
+
     fn is_active(&self) -> bool {
         matches!(
             self.st,
@@ -940,6 +954,11 @@ impl<H: Handler> Connection<H> {
         self.queue_response(i, status, no_body, body, content_len, headers);
         recycle_response(resp);
         recycle_request(req);
+        // The request is built and answered. Its fields and any header
+        // block bytes are not needed again, and the slot can sit in the
+        // table until it is reused.
+        self.streams[i].fields = Vec::new();
+        self.streams[i].hdr = Vec::new();
     }
 
     fn queue_response(
@@ -1157,8 +1176,7 @@ impl<H: Handler> Connection<H> {
             if !(finished || self.goaway) {
                 continue;
             }
-            recycle_body(std::mem::take(&mut s.resp_body));
-            s.resp_body_off = 0;
+            s.clear_buffers();
             if self.goaway {
                 s.resp_ready = false;
             }
@@ -1478,9 +1496,112 @@ mod tests {
     use super::*;
     use crate::handler::Response;
 
+    const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+    fn frame(ty: u64, flags: u64, sid: u64, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        put_frame(&mut out, payload.len() as u64, ty, flags, sid, payload);
+        out
+    }
+
+    fn startup() -> Vec<u8> {
+        let mut v = PREFACE.to_vec();
+        v.extend(frame(4, 0, 0, &[]));
+        v
+    }
+
+    /// `GET http://localhost/` with one extra field.
+    fn get_block() -> Vec<u8> {
+        let mut b = vec![0x82, 0x86, 0x84, 0x01, 0x09];
+        b.extend_from_slice(b"localhost");
+        b.extend_from_slice(&[0x00, 0x07]);
+        b.extend_from_slice(b"x-extra");
+        b.push(0x05);
+        b.extend_from_slice(b"value");
+        b
+    }
+
     fn connection() -> Connection<impl Handler> {
         let handler = |_: Request| Response::text(200, "hi");
         Connection::new(handler, 0, 0, "http").expect("connection")
+    }
+
+    fn held(s: &Stream) -> usize {
+        s.fields.capacity()
+            + s.hdr.capacity()
+            + s.req_body.capacity()
+            + s.resp_block.capacity()
+            + s.resp_body.capacity()
+    }
+
+    /// An answered request leaves its slot in the table until the slot
+    /// is reused. The slot must not keep the request fields or the
+    /// header block alive.
+    #[test]
+    fn a_finished_stream_holds_no_request_buffers() {
+        let mut c = connection();
+        let mut input = startup();
+        input.extend(frame(1, 0x05, 1, &get_block()));
+        c.input(&input).expect("input");
+        let out = c.take_out();
+        assert!(
+            out.windows(9).any(|w| w[3] == 1 && w[5..9] == [0, 0, 0, 1]),
+            "no response HEADERS on stream 1"
+        );
+        let s = &c.streams[0];
+        assert!(!s.used, "the finished stream was not released");
+        assert_eq!(held(s), 0, "a released stream still holds buffers");
+    }
+
+    /// A stream that has been answered but is still sending (here, the
+    /// request body is open) already dropped its fields at respond time.
+    #[test]
+    fn an_answered_stream_drops_its_fields_at_once() {
+        let mut c = connection();
+        let mut input = startup();
+        // HEADERS with END_HEADERS only: the request body is still open
+        // and the handler has not run yet.
+        input.extend(frame(1, 0x04, 1, &get_block()));
+        c.input(&input).expect("input");
+        assert!(!c.streams[0].fields.is_empty());
+        c.input(&frame(0, 0x01, 1, b"")).expect("end of body");
+        assert!(c.streams[0].responded);
+        assert_eq!(c.streams[0].fields.capacity(), 0);
+        assert_eq!(c.streams[0].hdr.capacity(), 0);
+    }
+
+    /// After GOAWAY nothing more is written or parsed, so every stream
+    /// gives up its buffers at once, not only its response body.
+    #[test]
+    fn goaway_clears_every_stream_buffer() {
+        let mut c = connection();
+        let mut input = startup();
+        // Stream 1 is open (END_HEADERS, no END_STREAM) and holds its
+        // fields. A PING with an empty payload is FRAME_SIZE_ERROR, a
+        // connection error.
+        input.extend(frame(1, 0x04, 1, &get_block()));
+        c.input(&input).expect("input");
+        assert!(held(&c.streams[0]) > 0, "setup: the stream holds fields");
+        let r = c.input(&frame(6, 0, 0, &[]));
+        assert!(r.is_err(), "expected a connection error");
+        assert!(c.is_closing());
+        for s in &c.streams {
+            assert_eq!(held(s), 0, "stream {} kept buffers after GOAWAY", s.id);
+        }
+    }
+
+    /// Closing the connection from the transport side does the same.
+    #[test]
+    fn peer_close_clears_every_stream_buffer() {
+        let mut c = connection();
+        let mut input = startup();
+        input.extend(frame(1, 0x04, 1, &get_block()));
+        c.input(&input).expect("input");
+        assert!(held(&c.streams[0]) > 0);
+        c.peer_closed();
+        for s in &c.streams {
+            assert_eq!(held(s), 0, "stream {} kept buffers after close", s.id);
+        }
     }
 
     #[test]
