@@ -162,6 +162,15 @@ scripts/h2spec.sh             # h2spec 2.6.0 --strict, h2c, TLS, h2c with --h2-m
 scripts/autobahn.sh           # Autobahn|Testsuite
 ```
 
+`cargo test --test conformance_vectors` runs the corpus in
+`tests/data/conformance-vectors.jsonl` against one worker. Rows this
+crate does not serve are skipped: no request bytes, text that is not
+a wire request, HTTP/3, permessage-deflate, extensible priorities,
+extended CONNECT, the h2c upgrade, TLS handshakes, server-to-client
+WebSocket frames, schematic templates, frames that need prior stream
+state, response samples, client-role checks, and rows that hold more
+than one case.
+
 ## Benchmark
 
 `scripts/bench.sh` builds the release `muro-httpd`, boots a fresh

@@ -5,7 +5,10 @@ pub mod connection;
 pub mod headers;
 
 pub use connection::Connection;
-pub use headers::{Table, decode, encode};
+pub use headers::{
+    Decoded, FIELD_OVERHEAD, MAX_FIELDS, MAX_HEADER_LIST_SIZE, Table, decode, decode_limited,
+    encode,
+};
 
 /// Convert a book `ErrCode` to the RFC 9113 numeric code.
 pub fn err_word(c: crate::protocol::h2::ErrCode) -> u64 {

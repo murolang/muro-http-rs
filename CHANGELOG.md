@@ -3,6 +3,56 @@
 Versions below 1.0 follow the pre-1.0 convention: a patch release is
 additive, a minor release may break.
 
+## 0.3.2
+
+Callers change nothing.
+
+- When a connection ends (a GOAWAY is queued, a connection error,
+  input past the buffer cap, or the peer closing), the response body of
+  every stream that will not be written goes back to the per-worker
+  pool, and each stream drops its request fields, header block, and
+  response block. A finished stream no longer holds those buffers until
+  its slot is reused. GOAWAY framing and stream refusal are unchanged.
+- HTTP/2 requests are built from the same per-worker string and header
+  pools as HTTP/1.1. A header vector that grew past 128 slots is shrunk
+  to that size and pooled, not dropped, so a large request does not
+  drain the pool.
+- The preface SETTINGS now advertise `SETTINGS_MAX_HEADER_LIST_SIZE`
+  of 32,768 and the server enforces it: the size of a request section is
+  the sum of name octets, value octets, and 32 for every field (RFC 9113
+  section 6.5.2). A section over the budget, or over 1,024 fields, is
+  answered 431 on its stream. The block is still decoded in full, so
+  the HPACK table stays in step and the connection carries on. Trailers
+  over the budget reset the stream with ENHANCE_YOUR_CALM. The
+  field-count cap is 1,024, not 16,384, so one header block at the
+  initial max frame size that decodes is a 431, not a connection error.
+  A block that does not decode is still a compression error, and the
+  header block across CONTINUATION frames is still bounded at 64 KiB.
+  `h2::decode_limited` returns the list size and an `over` flag.
+  `h2::decode` keeps its signature but now returns ENHANCE_YOUR_CALM
+  (11) when a header list is over the 32 KiB budget or over 1,024
+  fields.
+- The HTTP/1 preface sniffer ignores one leading empty line (RFC 9112
+  section 2.2, `src/http1.rs`). A connection preface is still HTTP/2.
+- The crate manifest now sets `documentation`, `homepage`, and
+  `repository`.
+- `tests/conformance_vectors.rs` sends the corpus in
+  `tests/data/conformance-vectors.jsonl` to one worker. Skipped rows:
+  no request bytes, text that is not a wire request, HTTP/3,
+  permessage-deflate, extensible priorities, extended CONNECT, the
+  h2c upgrade, TLS handshakes, server-to-client WebSocket frames,
+  schematic templates, frames that need prior stream state, response
+  samples, client-role checks, and rows that hold more than one case.
+  The suite does not require behavior the books do not implement:
+  `:authority` is optional on an ordinary request, Host is not
+  compared with `:authority`, and a client setting does not raise
+  this server's 16384 octet receive limit or shrink its receive
+  window. Acceptance needs a positive signal: a response status, or the
+  ACK of a PING the harness sends after the vector. A timeout fails the
+  vector. A vector that names one HTTP/2 error code is checked for
+  exactly that code; six vectors carry a written reason in the corpus
+  for a different, equally legal answer.
+
 ## 0.3.1
 
 Callers change nothing. This is additive on 0.3.0.

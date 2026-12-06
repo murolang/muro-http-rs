@@ -11,7 +11,20 @@ use crate::protocol::h2sem::{self, Hs, Mode};
 use crate::protocol::hpack::{self, Fld};
 
 const MAX_STRING: usize = 32_768;
-const MAX_FIELDS: usize = 128;
+
+/// The uncompressed header-list budget this host advertises as
+/// `SETTINGS_MAX_HEADER_LIST_SIZE` and enforces (RFC 9113 section
+/// 6.5.2): the sum over every field of name octets, value octets, and
+/// 32. A request section over it is answered 431 on its stream.
+pub const MAX_HEADER_LIST_SIZE: u64 = 32_768;
+
+/// Most fields one request section may carry. Every field costs at
+/// least 32 octets of the budget, so this bounds the stored field
+/// vector well below `MAX_HEADER_LIST_SIZE / 32`.
+pub const MAX_FIELDS: usize = 1_024;
+
+/// Per-field overhead in the header-list size (RFC 9113 section 6.5.2).
+pub const FIELD_OVERHEAD: u64 = 32;
 
 /// One dynamic-table entry: name, value, and the book's octet cost.
 #[derive(Clone, Debug)]
@@ -119,22 +132,60 @@ impl Table {
     }
 }
 
+/// The result of decoding one complete header block.
+#[derive(Debug)]
+pub struct Decoded {
+    /// The fields, in order. Empty once the block is `over` a limit:
+    /// the block is still decoded in full so the dynamic table stays in
+    /// step with the peer, but its fields are not stored.
+    pub fields: Vec<Field>,
+    pub hs: Hs,
+    /// RFC 9113 header-list size of the whole block.
+    pub list_size: u64,
+    /// The block exceeds `max_list` octets or [`MAX_FIELDS`] fields.
+    pub over: bool,
+}
+
 /// Decode one complete header block.
 ///
 /// `keep` false still updates the dynamic table but returns no fields
 /// and skips semantic checks. A decode failure is a connection error
 /// code. A semantic failure is reported separately by the caller via
-/// `hsFault`.
+/// `hsFault`. A block over [`MAX_HEADER_LIST_SIZE`] or [`MAX_FIELDS`]
+/// is a connection error 11 here; use [`decode_limited`] to answer it
+/// on its stream instead.
 pub fn decode(
     table: &mut Table,
     block: &[u8],
     mode: Mode,
     keep: bool,
 ) -> Result<(Vec<Field>, Hs), u64> {
+    let d = decode_limited(table, block, mode, keep, MAX_HEADER_LIST_SIZE)?;
+    if d.over {
+        return Err(11);
+    }
+    Ok((d.fields, d.hs))
+}
+
+/// Like [`decode`], but a block over `max_list` octets of header-list
+/// size, or over [`MAX_FIELDS`] fields, is not an error: the block is
+/// decoded to its end (a block that does not decode is still a
+/// compression error), and the result reports `over` with no fields
+/// stored. The semantic state in `hs` still covers every field.
+pub fn decode_limited(
+    table: &mut Table,
+    block: &[u8],
+    mode: Mode,
+    keep: bool,
+    max_list: u64,
+) -> Result<Decoded, u64> {
     let mut off = 0u64;
     let size = block.len() as u64;
     let mut seen = false;
     let mut acc = Vec::new();
+    let mut count = 0usize;
+    let mut list_size = 0u64;
+    let mut over = false;
     let mut hs = h2sem::hsInit();
     let sl = muro__slice_of(block);
     while off < size {
@@ -143,10 +194,20 @@ pub fn decode(
         if st != 0 {
             return Err(hpack::h2Code(st));
         }
-        let kept = apply_field(table, block, fld, keep, acc.len())?;
+        let kept = apply_field(table, block, fld, keep)?;
         if let Some((name, value)) = kept {
             hs = h2sem::fieldStep(mode, hs, slice(&name), slice(&value));
-            acc.push((name, value));
+            count += 1;
+            list_size = list_size
+                .saturating_add(name.len() as u64)
+                .saturating_add(value.len() as u64)
+                .saturating_add(FIELD_OVERHEAD);
+            if list_size > max_list || count > MAX_FIELDS {
+                over = true;
+            }
+            if !over {
+                acc.push((name, value));
+            }
         }
         let next = hpack::fldNext(fld);
         if next <= off || next > size {
@@ -154,14 +215,19 @@ pub fn decode(
         }
         seen = hpack::seenAfter(seen, fld);
         off = next;
-        if keep && acc.len() > MAX_FIELDS {
-            return Err(11);
-        }
+    }
+    if over {
+        acc = Vec::new();
     }
     if keep {
         hs = h2sem::blockEnd(mode, hs);
     }
-    Ok((acc, hs))
+    Ok(Decoded {
+        fields: acc,
+        hs,
+        list_size,
+        over,
+    })
 }
 
 fn apply_field(
@@ -169,16 +235,12 @@ fn apply_field(
     block: &[u8],
     fld: Fld,
     keep: bool,
-    nfields: usize,
 ) -> Result<Option<Field>, u64> {
     let rep = hpack::fldRep(fld);
     let idx = hpack::fldIdx(fld);
     if rep == 2 {
         table.set_cap(idx);
         return Ok(None);
-    }
-    if keep && nfields >= MAX_FIELDS {
-        return Err(11);
     }
     let (mut name, mut value) = if rep == 0 || idx != 0 {
         table.lookup(idx)?

@@ -51,7 +51,7 @@ fn take_string() -> String {
     taken.unwrap_or_default()
 }
 
-fn recycle_string(s: String) {
+pub(crate) fn recycle_string(s: String) {
     if s.capacity() == 0 || s.capacity() > 4096 {
         return;
     }
@@ -86,16 +86,42 @@ pub(crate) fn take_headers() -> Vec<Header> {
     taken.unwrap_or_default()
 }
 
-fn recycle_header_vec(v: Vec<Header>) {
-    if v.capacity() == 0 || v.capacity() > 128 {
+/// Largest header vector capacity the pool keeps. A vector that grew
+/// past this (an HTTP/2 request may carry up to `h2::MAX_FIELDS` fields)
+/// is shrunk to this before it is pooled, so the slot is conserved and
+/// the memory it holds stays bounded.
+pub(crate) const HEADER_POOL_MAX: usize = 128;
+
+/// Most vectors the header pool holds.
+const HEADER_POOL_SLOTS: usize = 32;
+
+fn recycle_header_vec(mut v: Vec<Header>) {
+    if v.capacity() == 0 {
         return;
+    }
+    v.clear();
+    if v.capacity() > HEADER_POOL_MAX {
+        v.shrink_to(HEADER_POOL_MAX);
     }
     HEADERS.with(|pool| {
         let mut pool = pool.borrow_mut();
-        if pool.len() < 32 {
+        if pool.len() < HEADER_POOL_SLOTS {
             pool.push(v);
         }
     });
+}
+
+/// Number of header vectors in this thread's pool, and the largest
+/// capacity among them. For tests.
+#[cfg(test)]
+fn header_pool_shape() -> (usize, usize) {
+    HEADERS.with(|pool| {
+        let pool = pool.borrow();
+        (
+            pool.len(),
+            pool.iter().map(Vec::capacity).max().unwrap_or(0),
+        )
+    })
 }
 
 /// Largest body the pool will hold. A larger buffer is not taken from
@@ -431,5 +457,47 @@ pub(crate) fn default_reason(status: u16) -> &'static str {
         _ if (300..400).contains(&status) => "Redirect",
         _ if (400..500).contains(&status) => "Bad Request",
         _ => "Internal Server Error",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers_of(n: usize) -> Vec<Header> {
+        (0..n).map(|i| Header::new(format!("h{i}"), "v")).collect()
+    }
+
+    /// A request with more fields than the pool ceiling must not take a
+    /// slot out of the pool for good: the vector goes back, shrunk.
+    #[test]
+    fn an_oversized_header_vector_is_shrunk_and_pooled() {
+        let mut big = take_headers();
+        big.extend(headers_of(1_000));
+        assert!(big.capacity() > HEADER_POOL_MAX);
+        let (before, _) = header_pool_shape();
+        recycle_headers(big);
+        let (after, widest) = header_pool_shape();
+        assert_eq!(after, before + 1, "the oversized vector was dropped");
+        assert!(
+            widest <= HEADER_POOL_MAX,
+            "pooled capacity {widest} is past the ceiling {HEADER_POOL_MAX}"
+        );
+        let again = take_headers();
+        assert!(again.is_empty());
+        assert!(again.capacity() > 0, "the pooled vector was not reused");
+    }
+
+    /// Repeated large requests keep the pool at a steady size.
+    #[test]
+    fn many_large_header_sets_do_not_drain_the_pool() {
+        for _ in 0..200 {
+            let mut v = take_headers();
+            v.extend(headers_of(600));
+            recycle_headers(v);
+        }
+        let (n, widest) = header_pool_shape();
+        assert_eq!(n, 1, "one vector is in flight at a time");
+        assert!(widest <= HEADER_POOL_MAX);
     }
 }

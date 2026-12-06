@@ -6,10 +6,10 @@
 
 use crate::date::imf_fixdate;
 use crate::h2::err_word;
-use crate::h2::headers::{self, Table};
+use crate::h2::headers::{self, MAX_HEADER_LIST_SIZE, Table};
 use crate::handler::{
-    Handler, Header, Request, drop_hop_header, recycle_body, recycle_headers, recycle_request,
-    recycle_response,
+    Handler, Header, Request, drop_hop_header, pooled_copy, pooled_from_bytes, recycle_body,
+    recycle_headers, recycle_request, recycle_response, recycle_string, take_headers,
 };
 use crate::muro_rt::{muro__slice, muro__slice_of, muro__slice_sub};
 use crate::protocol::h2::{
@@ -96,6 +96,20 @@ impl Stream {
             resp_body: Vec::new(),
             resp_body_off: 0,
         }
+    }
+
+    /// Drop every buffer the stream still holds. The slot stays in the
+    /// table until it is reused, so a finished or abandoned stream must
+    /// not keep its request fields, header block, or response block
+    /// alive in the meantime. Bodies go back to the pool.
+    fn clear_buffers(&mut self) {
+        self.fields = Vec::new();
+        self.hdr = Vec::new();
+        self.resp_block = Vec::new();
+        self.resp_block_off = 0;
+        recycle_body(std::mem::take(&mut self.req_body));
+        recycle_body(std::mem::take(&mut self.resp_body));
+        self.resp_body_off = 0;
     }
 
     fn is_active(&self) -> bool {
@@ -209,6 +223,9 @@ impl<H: Handler> Connection<H> {
         if !self.goaway {
             self.goaway_code(0);
         }
+        // The peer is gone, so no further DATA will be written. Return
+        // any response bodies still held by closed or abandoned streams.
+        self.release_done();
     }
 
     pub fn idle(&mut self) {
@@ -227,6 +244,7 @@ impl<H: Handler> Connection<H> {
         }
         if self.inp.len().saturating_add(p.len()) > IN_MAX {
             self.goaway_code(err_word(ErrCode::enhanceYourCalm));
+            self.release_done();
             return Err(());
         }
         self.inp.extend_from_slice(p);
@@ -240,6 +258,11 @@ impl<H: Handler> Connection<H> {
         }
         if !self.goaway {
             self.pump();
+        } else {
+            // `pump` is what normally returns closed-stream bodies to the
+            // pool. A connection error skips it so GOAWAY framing stays
+            // as queued; recycle those buffers anyway.
+            self.release_done();
         }
         if self.goaway { Err(()) } else { rc }
     }
@@ -689,25 +712,41 @@ impl<H: Handler> Connection<H> {
         } else {
             Mode::mRequest
         };
-        match headers::decode(&mut self.dec, blk, mode, keep) {
+        match headers::decode_limited(&mut self.dec, blk, mode, keep, MAX_HEADER_LIST_SIZE) {
             Err(code) => {
                 self.goaway_code(code);
                 Err(())
             }
-            Ok((fields, hs)) => {
+            Ok(d) => {
                 if !keep {
                     return Ok(());
                 }
-                if h2sem::hsFault(hs) != 0 {
-                    self.stream_rst(i, h2sem::hsCode(hs));
+                if h2sem::hsFault(d.hs) != 0 {
+                    self.stream_rst(i, h2sem::hsCode(d.hs));
                     return Ok(());
+                }
+                if d.over {
+                    // The block was decoded in full, so the table is in
+                    // step. The advertised header-list budget is advisory
+                    // (RFC 9113 6.5.2), so the server's answer to a request
+                    // over it is 431 (RFC 9110 15.5.32), as 413 is for a
+                    // body over the limit. Trailers have no response of
+                    // their own, so those are a stream error.
+                    if trailer {
+                        self.stream_rst(i, err_word(ErrCode::enhanceYourCalm));
+                        return Ok(());
+                    }
+                    self.streams[i].headers_done = true;
+                    self.streams[i].discard = true;
+                    self.queue_response(i, 431, true, Vec::new(), 0, Vec::new());
+                    return if self.goaway { Err(()) } else { Ok(()) };
                 }
                 if trailer {
                     return Ok(());
                 }
-                self.streams[i].fields = fields;
-                self.streams[i].has_len = h2sem::hsHasLength(hs);
-                self.streams[i].length = h2sem::hsLength(hs);
+                self.streams[i].fields = d.fields;
+                self.streams[i].has_len = h2sem::hsHasLength(d.hs);
+                self.streams[i].length = h2sem::hsLength(d.hs);
                 self.streams[i].headers_done = true;
                 Ok(())
             }
@@ -850,44 +889,46 @@ impl<H: Handler> Connection<H> {
         {
             return;
         }
-        let mut method = Vec::new();
-        let mut path = Vec::new();
-        let mut authority = Vec::new();
-        let mut scheme = self.scheme.as_bytes().to_vec();
-        let mut headers = Vec::new();
+        // Same per-worker string and header pools as HTTP/1.1. Every
+        // pooled buffer is moved into the request or returned here.
+        // The request is recycled below.
+        let mut method = String::new();
+        let mut target = String::new();
+        let mut authority = String::new();
+        let mut scheme = String::new();
+        let mut headers = take_headers();
+        headers.clear();
         for (n, v) in &self.streams[i].fields {
             if n == b":method" {
-                method = v.clone();
+                set_pooled(&mut method, v);
             } else if n == b":path" {
-                path = v.clone();
+                set_pooled(&mut target, v);
             } else if n == b":authority" {
-                authority = v.clone();
+                set_pooled(&mut authority, v);
             } else if n == b":scheme" {
-                scheme = v.clone();
+                set_pooled(&mut scheme, v);
             } else if n.first() != Some(&b':') {
-                headers.push(Header::new(
-                    String::from_utf8_lossy(n).into_owned(),
-                    String::from_utf8_lossy(v).into_owned(),
-                ));
+                headers.push(Header::new(pooled_from_bytes(n), pooled_from_bytes(v)));
             }
         }
-        if !authority.is_empty() && headers.iter().all(|h| !h.name.eq_ignore_ascii_case("host")) {
-            headers.push(Header::new(
-                "host",
-                String::from_utf8_lossy(&authority).into_owned(),
-            ));
+        if scheme.is_empty() {
+            scheme = pooled_copy(&self.scheme);
         }
-        let target = String::from_utf8_lossy(&path).into_owned();
+        if !authority.is_empty() && headers.iter().all(|h| !h.name.eq_ignore_ascii_case("host")) {
+            headers.push(Header::new(pooled_copy("host"), authority));
+        } else {
+            recycle_string(authority);
+        }
         let (path_s, query) = split_path_query(&target);
         let req = Request {
-            method: String::from_utf8_lossy(&method).into_owned(),
-            target: target.clone(),
+            method,
+            target,
             path: path_s,
             query,
-            version: "HTTP/2.0".into(),
-            scheme: String::from_utf8_lossy(&scheme).into_owned(),
+            version: pooled_copy("HTTP/2.0"),
+            scheme,
             headers,
-            body: self.streams[i].req_body.clone(),
+            body: std::mem::take(&mut self.streams[i].req_body),
             peer: None,
             stream_id: self.streams[i].id,
         };
@@ -913,6 +954,11 @@ impl<H: Handler> Connection<H> {
         self.queue_response(i, status, no_body, body, content_len, headers);
         recycle_response(resp);
         recycle_request(req);
+        // The request is built and answered. Its fields and any header
+        // block bytes are not needed again, and the slot can sit in the
+        // table until it is reused.
+        self.streams[i].fields = Vec::new();
+        self.streams[i].hdr = Vec::new();
     }
 
     fn queue_response(
@@ -1105,24 +1151,36 @@ impl<H: Handler> Connection<H> {
                 }
             }
         }
-        if !self.goaway {
-            self.release_done();
-        }
+        self.release_done();
     }
 
+    /// Return response bodies for streams that are finished, and, once
+    /// GOAWAY is set, for every stream whose body will not be written.
+    ///
+    /// `send_one` refuses to emit further frames after GOAWAY, so a body
+    /// left on the stream would be dropped with the connection and the
+    /// buffer pool would lose that slot. Recycling here does not queue
+    /// frames and does not change which streams are refused.
     fn release_done(&mut self) {
-        if self.expect != 0 {
+        // Mid header-block, a healthy connection still owns the stream.
+        // After GOAWAY nothing more will be parsed, so recycle anyway.
+        if self.expect != 0 && !self.goaway {
             return;
         }
         for s in &mut self.streams {
-            if s.used
-                && s.st == StreamState::ssClosed
-                && !s.resp_ready
-                && !s.block_drop
-                && s.hdr.is_empty()
-            {
-                recycle_body(std::mem::take(&mut s.resp_body));
-                s.resp_body_off = 0;
+            if !s.used {
+                continue;
+            }
+            let finished =
+                s.st == StreamState::ssClosed && !s.resp_ready && !s.block_drop && s.hdr.is_empty();
+            if !(finished || self.goaway) {
+                continue;
+            }
+            s.clear_buffers();
+            if self.goaway {
+                s.resp_ready = false;
+            }
+            if finished {
                 s.used = false;
             }
         }
@@ -1290,14 +1348,23 @@ impl<H: Handler> Connection<H> {
     }
 
     fn queue_preface_settings(&mut self) {
-        let mut p = Vec::with_capacity(30);
-        let ids = [1u16, 2, 3, 4, 5];
-        let vals = [TABLE_SIZE as u32, 0, self.max_streams as u32, 65535, 16384];
+        let mut p = Vec::with_capacity(36);
+        // HEADER_TABLE_SIZE, ENABLE_PUSH, MAX_CONCURRENT_STREAMS,
+        // INITIAL_WINDOW_SIZE, MAX_FRAME_SIZE, MAX_HEADER_LIST_SIZE.
+        let ids = [1u16, 2, 3, 4, 5, 6];
+        let vals = [
+            TABLE_SIZE as u32,
+            0,
+            self.max_streams as u32,
+            65535,
+            16384,
+            MAX_HEADER_LIST_SIZE as u32,
+        ];
         for (id, val) in ids.into_iter().zip(vals) {
             p.extend_from_slice(&id.to_be_bytes());
             p.extend_from_slice(&val.to_be_bytes());
         }
-        self.put_frame(30, typ(FrameType::ftSettings), 0, 0, &p);
+        self.put_frame(36, typ(FrameType::ftSettings), 0, 0, &p);
     }
 
     fn put_frame(&mut self, len: u64, ty: u64, flags: u64, sid: u64, payload: &[u8]) {
@@ -1412,9 +1479,145 @@ fn data_payload(flags: u64, p: &[u8]) -> (&[u8], bool) {
     (&p[skip..p.len() - pad], true)
 }
 
+fn set_pooled(slot: &mut String, bytes: &[u8]) {
+    recycle_string(std::mem::take(slot));
+    *slot = pooled_from_bytes(bytes);
+}
+
 fn split_path_query(target: &str) -> (String, String) {
     match target.split_once('?') {
-        Some((p, q)) => (p.to_string(), q.to_string()),
-        None => (target.to_string(), String::new()),
+        Some((p, q)) => (pooled_copy(p), pooled_copy(q)),
+        None => (pooled_copy(target), pooled_copy("")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::handler::Response;
+
+    const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+
+    fn frame(ty: u64, flags: u64, sid: u64, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        put_frame(&mut out, payload.len() as u64, ty, flags, sid, payload);
+        out
+    }
+
+    fn startup() -> Vec<u8> {
+        let mut v = PREFACE.to_vec();
+        v.extend(frame(4, 0, 0, &[]));
+        v
+    }
+
+    /// `GET http://localhost/` with one extra field.
+    fn get_block() -> Vec<u8> {
+        let mut b = vec![0x82, 0x86, 0x84, 0x01, 0x09];
+        b.extend_from_slice(b"localhost");
+        b.extend_from_slice(&[0x00, 0x07]);
+        b.extend_from_slice(b"x-extra");
+        b.push(0x05);
+        b.extend_from_slice(b"value");
+        b
+    }
+
+    fn connection() -> Connection<impl Handler> {
+        let handler = |_: Request| Response::text(200, "hi");
+        Connection::new(handler, 0, 0, "http").expect("connection")
+    }
+
+    fn held(s: &Stream) -> usize {
+        s.fields.capacity()
+            + s.hdr.capacity()
+            + s.req_body.capacity()
+            + s.resp_block.capacity()
+            + s.resp_body.capacity()
+    }
+
+    /// An answered request leaves its slot in the table until the slot
+    /// is reused. The slot must not keep the request fields or the
+    /// header block alive.
+    #[test]
+    fn a_finished_stream_holds_no_request_buffers() {
+        let mut c = connection();
+        let mut input = startup();
+        input.extend(frame(1, 0x05, 1, &get_block()));
+        c.input(&input).expect("input");
+        let out = c.take_out();
+        assert!(
+            out.windows(9).any(|w| w[3] == 1 && w[5..9] == [0, 0, 0, 1]),
+            "no response HEADERS on stream 1"
+        );
+        let s = &c.streams[0];
+        assert!(!s.used, "the finished stream was not released");
+        assert_eq!(held(s), 0, "a released stream still holds buffers");
+    }
+
+    /// A stream that has been answered but is still sending (here, the
+    /// request body is open) already dropped its fields at respond time.
+    #[test]
+    fn an_answered_stream_drops_its_fields_at_once() {
+        let mut c = connection();
+        let mut input = startup();
+        // HEADERS with END_HEADERS only: the request body is still open
+        // and the handler has not run yet.
+        input.extend(frame(1, 0x04, 1, &get_block()));
+        c.input(&input).expect("input");
+        assert!(!c.streams[0].fields.is_empty());
+        c.input(&frame(0, 0x01, 1, b"")).expect("end of body");
+        assert!(c.streams[0].responded);
+        assert_eq!(c.streams[0].fields.capacity(), 0);
+        assert_eq!(c.streams[0].hdr.capacity(), 0);
+    }
+
+    /// After GOAWAY nothing more is written or parsed, so every stream
+    /// gives up its buffers at once, not only its response body.
+    #[test]
+    fn goaway_clears_every_stream_buffer() {
+        let mut c = connection();
+        let mut input = startup();
+        // Stream 1 is open (END_HEADERS, no END_STREAM) and holds its
+        // fields. A PING with an empty payload is FRAME_SIZE_ERROR, a
+        // connection error.
+        input.extend(frame(1, 0x04, 1, &get_block()));
+        c.input(&input).expect("input");
+        assert!(held(&c.streams[0]) > 0, "setup: the stream holds fields");
+        let r = c.input(&frame(6, 0, 0, &[]));
+        assert!(r.is_err(), "expected a connection error");
+        assert!(c.is_closing());
+        for s in &c.streams {
+            assert_eq!(held(s), 0, "stream {} kept buffers after GOAWAY", s.id);
+        }
+    }
+
+    /// Closing the connection from the transport side does the same.
+    #[test]
+    fn peer_close_clears_every_stream_buffer() {
+        let mut c = connection();
+        let mut input = startup();
+        input.extend(frame(1, 0x04, 1, &get_block()));
+        c.input(&input).expect("input");
+        assert!(held(&c.streams[0]) > 0);
+        c.peer_closed();
+        for s in &c.streams {
+            assert_eq!(held(s), 0, "stream {} kept buffers after close", s.id);
+        }
+    }
+
+    #[test]
+    fn preface_settings_advertise_the_header_list_budget() {
+        let mut c = connection();
+        let out = c.take_out();
+        assert_eq!(out[3], 4, "first frame is SETTINGS");
+        let len = ((out[0] as usize) << 16) | ((out[1] as usize) << 8) | out[2] as usize;
+        let mut found = None;
+        for e in out[9..9 + len].chunks(6) {
+            let id = u16::from_be_bytes([e[0], e[1]]);
+            let val = u32::from_be_bytes([e[2], e[3], e[4], e[5]]);
+            if id == 6 {
+                found = Some(val);
+            }
+        }
+        assert_eq!(found, Some(MAX_HEADER_LIST_SIZE as u32));
     }
 }
