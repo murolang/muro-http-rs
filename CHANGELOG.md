@@ -3,22 +3,23 @@
 Versions below 1.0 follow the pre-1.0 convention: a patch release is
 additive, a minor release may break.
 
-<<<<<<< HEAD
-## 0.2.1
+## 0.3.1
 
-Callers change nothing. This is additive.
+Callers change nothing. This is additive on 0.3.0.
 
 - Faster HTTP/1.1 keep-alive and pipelining. Responses in a burst are
   written together. The connection keeps one buffer and a cursor, and
   the book still frames each request. Request and response buffers are
-  pooled, and the Date header is reused for the current second.
+  pooled after the host serializes a response, and the Date header is
+  reused for the current second. `Request` and `Response` have no
+  `Drop` impl, so field moves stay valid.
 - `Response::bytes` builds a body from a slice. It avoids a fresh
   body allocation only when this worker already has a pooled buffer
   and the body is at most 64 KiB.
 - Tests cover a mixed pipelined burst, a mid-burst error close, a
   split two-request prefix, a response larger than the write bound,
   and a slow reader.
-=======
+
 ## 0.3.0
 
 **Breaking:** `muro_rt::muro__Nat` is a type alias for `u64`, not an
@@ -47,7 +48,6 @@ this runtime.
   other fourteen books are unchanged at source. `hpack::max`,
   `hpack::min`, and `hpack::minus` are one comparison or subtraction
   on `u64`, and `minus` saturates at zero.
->>>>>>> origin/main
 
 ## 0.2.0
 
