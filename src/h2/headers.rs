@@ -11,7 +11,10 @@ use crate::protocol::h2sem::{self, Hs, Mode};
 use crate::protocol::hpack::{self, Fld};
 
 const MAX_STRING: usize = 32_768;
-const MAX_FIELDS: usize = 128;
+// One frame at the initial max frame size (16,384) is a legal header
+// block even when every octet is its own field. Larger blocks still
+// stop at the connection header cap.
+const MAX_FIELDS: usize = 16_384;
 
 /// One dynamic-table entry: name, value, and the book's octet cost.
 #[derive(Clone, Debug)]
