@@ -136,6 +136,24 @@ pub fn teSt(muro__a_0: u64, muro__a_1: u64, muro__a_2: u64) -> TeSt {
 }
 
 #[derive(::std::clone::Clone, ::std::marker::Copy, ::std::cmp::PartialEq, ::std::fmt::Debug)]
+pub enum Ho {
+    ho(u64, u64, u64, u64, u64, u64),
+}
+
+pub fn ho(
+    muro__a_0: u64,
+    muro__a_1: u64,
+    muro__a_2: u64,
+    muro__a_3: u64,
+    muro__a_4: u64,
+    muro__a_5: u64,
+) -> Ho {
+    Ho::ho(
+        muro__a_0, muro__a_1, muro__a_2, muro__a_3, muro__a_4, muro__a_5,
+    )
+}
+
+#[derive(::std::clone::Clone, ::std::marker::Copy, ::std::cmp::PartialEq, ::std::fmt::Debug)]
 pub enum Ck {
     ck(u64, u64, u64, u64, u64, u64),
 }
@@ -386,15 +404,15 @@ pub fn tokAdvance(w: muro__slice, idx: u64, b: u8) -> u64 {
 }
 
 fn muro__ref_tokAdvance(w: &muro__slice, idx: u64, b: u8) -> u64 {
-    let shzus11173 = muro__ref_tokPast(w);
-    match (u64eq(idx, shzus11173)) {
+    let shzus21955 = muro__ref_tokPast(w);
+    match (u64eq(idx, shzus21955)) {
         Bool::true_k => idx,
         Bool::false_k => match (u64lt(idx, (w.as_bytes().len() as u64))) {
             Bool::true_k => match (u8eq(lower(b), lower(muro__ref_byteAt(w, idx)))) {
                 Bool::true_k => idx.wrapping_add(1u64),
-                Bool::false_k => shzus11173,
+                Bool::false_k => shzus21955,
             },
-            Bool::false_k => shzus11173,
+            Bool::false_k => shzus21955,
         },
     }
 }
@@ -541,11 +559,11 @@ pub fn leadStop() -> u64 {
 }
 
 pub fn leadStep(b: u8, acc: u64) -> u64 {
-    let shzus11163 = leadStop();
-    match (u64nil((acc & shzus11163))) {
+    let shzus21945 = leadStop();
+    match (u64nil((acc & shzus21945))) {
         Bool::true_k => match (leadWS(b)) {
             Bool::true_k => acc.wrapping_add(1u64),
-            Bool::false_k => (acc | shzus11163),
+            Bool::false_k => (acc | shzus21945),
         },
         Bool::false_k => acc,
     }
@@ -582,18 +600,18 @@ fn muro__step_3(s: &muro__slice, b: u8, r: &muro__slice, acc: u64) -> u64 {
 }
 
 pub fn trimmed(s: muro__slice) -> muro__slice {
-    let shzus11174 = leadCount(s.clone());
+    let shzus21956 = leadCount(s.clone());
     muro__slice_sub(
         muro__slice_sub(
             s.clone(),
-            shzus11174,
-            (s.as_bytes().len() as u64).wrapping_sub(shzus11174),
+            shzus21956,
+            (s.as_bytes().len() as u64).wrapping_sub(shzus21956),
         ),
         0u64,
         trailEnd(muro__slice_sub(
             s.clone(),
-            shzus11174,
-            (s.as_bytes().len() as u64).wrapping_sub(shzus11174),
+            shzus21956,
+            (s.as_bytes().len() as u64).wrapping_sub(shzus21956),
         )),
     )
 }
@@ -614,25 +632,25 @@ pub fn endIx(a: u64) -> u64 {
 }
 
 pub fn crlfByte(b: u8, a: u64) -> u64 {
-    let shzus11148 = endSt(a);
-    match (u64eq(shzus11148, 4u64)) {
+    let shzus21927 = endSt(a);
+    match (u64eq(shzus21927, 4u64)) {
         Bool::true_k => a,
         Bool::false_k => {
-            let shzus11149 = endIx(a);
+            let shzus21928 = endIx(a);
             match (u8eq(b, 13u8)) {
-                Bool::true_k => match (u64eq(shzus11148, 2u64)) {
-                    Bool::true_k => packEnd(3u64, shzus11149.wrapping_add(1u64)),
-                    Bool::false_k => packEnd(1u64, shzus11149.wrapping_add(1u64)),
+                Bool::true_k => match (u64eq(shzus21927, 2u64)) {
+                    Bool::true_k => packEnd(3u64, shzus21928.wrapping_add(1u64)),
+                    Bool::false_k => packEnd(1u64, shzus21928.wrapping_add(1u64)),
                 },
                 Bool::false_k => match (u8eq(b, 10u8)) {
-                    Bool::true_k => match (u64eq(shzus11148, 1u64)) {
-                        Bool::true_k => packEnd(2u64, shzus11149.wrapping_add(1u64)),
-                        Bool::false_k => match (u64eq(shzus11148, 3u64)) {
-                            Bool::true_k => packEnd(4u64, shzus11149.wrapping_add(1u64)),
-                            Bool::false_k => packEnd(0u64, shzus11149.wrapping_add(1u64)),
+                    Bool::true_k => match (u64eq(shzus21927, 1u64)) {
+                        Bool::true_k => packEnd(2u64, shzus21928.wrapping_add(1u64)),
+                        Bool::false_k => match (u64eq(shzus21927, 3u64)) {
+                            Bool::true_k => packEnd(4u64, shzus21928.wrapping_add(1u64)),
+                            Bool::false_k => packEnd(0u64, shzus21928.wrapping_add(1u64)),
                         },
                     },
-                    Bool::false_k => packEnd(0u64, shzus11149.wrapping_add(1u64)),
+                    Bool::false_k => packEnd(0u64, shzus21928.wrapping_add(1u64)),
                 },
             }
         }
@@ -640,17 +658,17 @@ pub fn crlfByte(b: u8, a: u64) -> u64 {
 }
 
 pub fn lfByte(b: u8, a: u64) -> u64 {
-    let shzus11164 = endSt(a);
-    match (u64eq(shzus11164, 2u64)) {
+    let shzus21946 = endSt(a);
+    match (u64eq(shzus21946, 2u64)) {
         Bool::true_k => a,
         Bool::false_k => {
-            let shzus11165 = endIx(a);
+            let shzus21947 = endIx(a);
             match (u8eq(b, 10u8)) {
-                Bool::true_k => match (u64eq(shzus11164, 1u64)) {
-                    Bool::true_k => packEnd(2u64, shzus11165.wrapping_add(1u64)),
-                    Bool::false_k => packEnd(1u64, shzus11165.wrapping_add(1u64)),
+                Bool::true_k => match (u64eq(shzus21946, 1u64)) {
+                    Bool::true_k => packEnd(2u64, shzus21947.wrapping_add(1u64)),
+                    Bool::false_k => packEnd(1u64, shzus21947.wrapping_add(1u64)),
                 },
-                Bool::false_k => packEnd(0u64, shzus11165.wrapping_add(1u64)),
+                Bool::false_k => packEnd(0u64, shzus21947.wrapping_add(1u64)),
             }
         }
     }
@@ -758,10 +776,10 @@ pub fn clPush(acc: u64, b: u8) -> u64 {
     match (clRejected(acc)) {
         Bool::true_k => acc,
         Bool::false_k => {
-            let shzus11146 = clLim();
-            match (u64lt(shzus11146, acc)) {
+            let shzus21925 = clLim();
+            match (u64lt(shzus21925, acc)) {
                 Bool::true_k => clBad(),
-                Bool::false_k => match (and(u64eq(acc, shzus11146), u8lt(53u8, b))) {
+                Bool::false_k => match (and(u64eq(acc, shzus21925), u8lt(53u8, b))) {
                     Bool::true_k => clBad(),
                     Bool::false_k => acc
                         .wrapping_mul(10u64)
@@ -831,22 +849,22 @@ pub fn missingSpace(s: muro__slice) -> Bool {
 }
 
 pub fn versionOk(s: muro__slice) -> Bool {
-    let shzus11175 = versionTok(s);
+    let shzus21957 = versionTok(s);
     let muro__lit: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 49];
     let muro__lit_2: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 48];
     or(
-        muro__ref_spanEq(&shzus11175, &(muro__slice_static(muro__lit))),
-        muro__ref_spanEq(&shzus11175, &(muro__slice_static(muro__lit_2))),
+        muro__ref_spanEq(&shzus21957, &(muro__slice_static(muro__lit))),
+        muro__ref_spanEq(&shzus21957, &(muro__slice_static(muro__lit_2))),
     )
 }
 
 pub fn lineOk(s: muro__slice) -> Bool {
-    let shzus14465 = targetView(s.clone());
-    let shzus14464 = lineOf(s.clone());
+    let shzus26005 = targetView(s.clone());
+    let shzus26004 = lineOf(s.clone());
     let muro__lit: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 49];
     let muro__lit_3: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 48];
     and(
-        not(muro__ref_isEmpty(&shzus14465)),
+        not(muro__ref_isEmpty(&shzus26005)),
         and(
             not(or(
                 u64eq(
@@ -854,17 +872,17 @@ pub fn lineOk(s: muro__slice) -> Bool {
                     (muro__bytes_until(s.as_bytes(), 10u8).len() as u64),
                 ),
                 u64eq(
-                    (shzus14465.as_bytes().len() as u64),
+                    (shzus26005.as_bytes().len() as u64),
                     (muro__bytes_after(muro__bytes_until(s.as_bytes(), 10u8), 32u8).len() as u64),
                 ),
             )),
             or(
                 muro__ref_spanEq(
-                    &(muro__slice_after(muro__slice_after(shzus14464.clone(), 32u8), 32u8)),
+                    &(muro__slice_after(muro__slice_after(shzus26004.clone(), 32u8), 32u8)),
                     &(muro__slice_static(muro__lit)),
                 ),
                 muro__ref_spanEq(
-                    &(muro__slice_after(muro__slice_after(shzus14464.clone(), 32u8), 32u8)),
+                    &(muro__slice_after(muro__slice_after(shzus26004.clone(), 32u8), 32u8)),
                     &(muro__slice_static(muro__lit_3)),
                 ),
             ),
@@ -946,10 +964,10 @@ pub fn clFlags(fl: u64, raw: muro__slice) -> u64 {
         Bool::false_k => match (clRejected(parseCL(raw))) {
             Bool::true_k => withBit(fl, 32u64),
             Bool::false_k => {
-                let shzus11145 = withBit(fl, 2u64);
+                let shzus21924 = withBit(fl, 2u64);
                 match (has(fl, 4u64)) {
-                    Bool::true_k => withBit(shzus11145, 128u64),
-                    Bool::false_k => shzus11145,
+                    Bool::true_k => withBit(shzus21924, 128u64),
+                    Bool::false_k => shzus21924,
                 }
             }
         },
@@ -960,32 +978,32 @@ pub fn clValue(fl: u64, cl: u64, raw: muro__slice) -> u64 {
     match (has(fl, 2u64)) {
         Bool::true_k => cl,
         Bool::false_k => {
-            let shzus11186 = parseCL(raw);
-            match (clRejected(shzus11186)) {
+            let shzus21968 = parseCL(raw);
+            match (clRejected(shzus21968)) {
                 Bool::true_k => cl,
-                Bool::false_k => shzus11186,
+                Bool::false_k => shzus21968,
             }
         }
     }
 }
 
 pub fn finishConn(raw: muro__slice, fl: u64) -> u64 {
-    let shzus11195 = leadCount(raw.clone());
-    let shzus11194 = trailEnd(muro__slice_sub(
+    let shzus21977 = leadCount(raw.clone());
+    let shzus21976 = trailEnd(muro__slice_sub(
         raw.clone(),
-        shzus11195,
-        (raw.as_bytes().len() as u64).wrapping_sub(shzus11195),
+        shzus21977,
+        (raw.as_bytes().len() as u64).wrapping_sub(shzus21977),
     ));
     let muro__lit: &'static [u8] = &[99, 108, 111, 115, 101];
     match (hasToken(
         muro__slice_sub(
             muro__slice_sub(
                 raw.clone(),
-                shzus11195,
-                (raw.as_bytes().len() as u64).wrapping_sub(shzus11195),
+                shzus21977,
+                (raw.as_bytes().len() as u64).wrapping_sub(shzus21977),
             ),
             0u64,
-            shzus11194,
+            shzus21976,
         ),
         muro__slice_static(muro__lit),
     )) {
@@ -996,11 +1014,11 @@ pub fn finishConn(raw: muro__slice, fl: u64) -> u64 {
                 muro__slice_sub(
                     muro__slice_sub(
                         raw.clone(),
-                        shzus11195,
-                        (raw.as_bytes().len() as u64).wrapping_sub(shzus11195),
+                        shzus21977,
+                        (raw.as_bytes().len() as u64).wrapping_sub(shzus21977),
                     ),
                     0u64,
-                    shzus11194,
+                    shzus21976,
                 ),
                 muro__slice_static(muro__lit_3),
             )) {
@@ -1228,13 +1246,13 @@ pub fn teClass(fl: u64) -> u64 {
         Bool::false_k => match (has(fl, 8u64)) {
             Bool::true_k => 128u64,
             Bool::false_k => {
-                let shzus11171 = has(fl, 4u64);
-                let shzus11170 = has(fl, 2u64);
-                match (and(shzus11170, and(shzus11171, not(has(fl, 32u64))))) {
+                let shzus21953 = has(fl, 4u64);
+                let shzus21952 = has(fl, 2u64);
+                match (and(shzus21952, and(shzus21953, not(has(fl, 32u64))))) {
                     Bool::true_k => 128u64,
-                    Bool::false_k => match (shzus11170) {
+                    Bool::false_k => match (shzus21952) {
                         Bool::true_k => 256u64,
-                        Bool::false_k => match (shzus11171) {
+                        Bool::false_k => match (shzus21953) {
                             Bool::true_k => 512u64,
                             Bool::false_k => 128u64,
                         },
@@ -1281,35 +1299,449 @@ pub fn expApply(fl: u64, raw: muro__slice) -> u64 {
     match (has(fl, 1024u64)) {
         Bool::true_k => withBit(fl, 4096u64),
         Bool::false_k => {
-            let shzus11185 = leadCount(raw.clone());
-            let shzus11184 = withBit(fl, 1024u64);
-            let szus719 = muro__slice_sub(
+            let shzus21967 = leadCount(raw.clone());
+            let shzus21966 = withBit(fl, 1024u64);
+            let szus733 = muro__slice_sub(
                 muro__slice_sub(
                     raw.clone(),
-                    shzus11185,
-                    (raw.as_bytes().len() as u64).wrapping_sub(shzus11185),
+                    shzus21967,
+                    (raw.as_bytes().len() as u64).wrapping_sub(shzus21967),
                 ),
                 0u64,
                 trailEnd(muro__slice_sub(
                     raw.clone(),
-                    shzus11185,
-                    (raw.as_bytes().len() as u64).wrapping_sub(shzus11185),
+                    shzus21967,
+                    (raw.as_bytes().len() as u64).wrapping_sub(shzus21967),
                 )),
             );
             let muro__lit: &'static [u8] = &[49, 48, 48, 45, 99, 111, 110, 116, 105, 110, 117, 101];
-            let wzus720 = muro__slice_static(muro__lit);
+            let wzus734 = muro__slice_static(muro__lit);
             match (match (u64eq(
-                (szus719.as_bytes().len() as u64),
-                (wzus720.as_bytes().len() as u64),
+                (szus733.as_bytes().len() as u64),
+                (wzus734.as_bytes().len() as u64),
             )) {
-                Bool::true_k => u64nil(nameFold(szus719.clone(), wzus720.clone())),
+                Bool::true_k => u64nil(nameFold(szus733.clone(), wzus734.clone())),
                 Bool::false_k => false_k(),
             }) {
-                Bool::true_k => withBit(shzus11184, 2048u64),
-                Bool::false_k => withBit(shzus11184, 4096u64),
+                Bool::true_k => withBit(shzus21966, 2048u64),
+                Bool::false_k => withBit(shzus21966, 4096u64),
             }
         }
     }
+}
+
+pub fn hoBad() -> Ho {
+    ho(9u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn hoUnres(b: u8) -> Bool {
+    or(
+        or(isAlpha(b), isDigit(b)),
+        or(
+            u8eq(b, 45u8),
+            or(u8eq(b, 46u8), or(u8eq(b, 95u8), u8eq(b, 126u8))),
+        ),
+    )
+}
+
+pub fn hoSubNc(b: u8) -> Bool {
+    or(
+        u8eq(b, 33u8),
+        or(
+            u8eq(b, 36u8),
+            or(
+                u8eq(b, 38u8),
+                or(
+                    u8eq(b, 39u8),
+                    or(
+                        u8eq(b, 40u8),
+                        or(
+                            u8eq(b, 41u8),
+                            or(
+                                u8eq(b, 42u8),
+                                or(u8eq(b, 43u8), or(u8eq(b, 59u8), u8eq(b, 61u8))),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+}
+
+pub fn hoSub(b: u8) -> Bool {
+    or(hoSubNc(b), u8eq(b, 44u8))
+}
+
+pub fn hoRegC(b: u8) -> Bool {
+    or(hoUnres(b), hoSubNc(b))
+}
+
+pub fn hoVTail(b: u8) -> Bool {
+    or(or(hoUnres(b), hoSub(b)), u8eq(b, 58u8))
+}
+
+pub fn hoClrGroup(fl: u64) -> u64 {
+    noBit(noBit(noBit(noBit(fl, 2u64), 4u64), 32u64), 64u64)
+}
+
+pub fn hoCommitFl(fl: u64) -> u64 {
+    withBit(withBit(hoClrGroup(fl), 2u64), 16u64)
+}
+
+pub fn hoV4Fl(fl: u64) -> u64 {
+    withBit(hoClrGroup(fl), 8u64)
+}
+
+pub fn hoDec(n1: u64, n3: u64, fl: u64) -> Bool {
+    and(
+        not(has(fl, 4u64)),
+        and(
+            not(u64nil(n1)),
+            and(
+                u64lt(n1, 4u64),
+                and(not(and(has(fl, 32u64), u64lt(1u64, n1))), u64lt(n3, 256u64)),
+            ),
+        ),
+    )
+}
+
+pub fn hoGroupsOk(n2: u64, fl: u64) -> Bool {
+    match (has(fl, 1u64)) {
+        Bool::true_k => not(u64lt(7u64, n2)),
+        Bool::false_k => not(u64lt(8u64, n2)),
+    }
+}
+
+pub fn hoFit(total: u64, fl: u64) -> Bool {
+    match (has(fl, 1u64)) {
+        Bool::true_k => not(u64lt(7u64, total)),
+        Bool::false_k => u64eq(total, 8u64),
+    }
+}
+
+pub fn hoV6Hex(n1: u64, n2: u64, n3: u64, n4: u64, fl: u64, b: u8) -> Ho {
+    match (u64lt(3u64, n1)) {
+        Bool::true_k => hoBad(),
+        Bool::false_k => {
+            let shzus21942 = noBit(noBit(fl, 2u64), 64u64);
+            match (isDigit(b)) {
+                Bool::true_k => match (and(u64nil(n1), u8eq(b, 48u8))) {
+                    Bool::true_k => ho(
+                        5u64,
+                        n1.wrapping_add(1u64),
+                        n2,
+                        n3.wrapping_mul(10u64)
+                            .wrapping_add((b.wrapping_sub(48u8) as u64)),
+                        n4,
+                        withBit(shzus21942, 32u64),
+                    ),
+                    Bool::false_k => ho(
+                        5u64,
+                        n1.wrapping_add(1u64),
+                        n2,
+                        n3.wrapping_mul(10u64)
+                            .wrapping_add((b.wrapping_sub(48u8) as u64)),
+                        n4,
+                        shzus21942,
+                    ),
+                },
+                Bool::false_k => ho(
+                    5u64,
+                    n1.wrapping_add(1u64),
+                    n2,
+                    n3,
+                    n4,
+                    withBit(shzus21942, 4u64),
+                ),
+            }
+        }
+    }
+}
+
+pub fn hoV6Colon(n1: u64, n2: u64, n4: u64, fl: u64) -> Ho {
+    match (has(fl, 8u64)) {
+        Bool::true_k => hoBad(),
+        Bool::false_k => match (u64nil(n1)) {
+            Bool::true_k => {
+                let shzus21941 = has(fl, 1u64);
+                match (has(fl, 2u64)) {
+                    Bool::true_k => match (shzus21941) {
+                        Bool::true_k => hoBad(),
+                        Bool::false_k => ho(
+                            5u64,
+                            0u64,
+                            n2,
+                            0u64,
+                            n4,
+                            withBit(withBit(withBit(withBit(fl, 1u64), 64u64), 16u64), 2u64),
+                        ),
+                    },
+                    Bool::false_k => {
+                        match (and(u64nil(n2), and(not(shzus21941), not(has(fl, 16u64))))) {
+                            Bool::true_k => {
+                                ho(5u64, 0u64, n2, 0u64, n4, withBit(withBit(fl, 2u64), 16u64))
+                            }
+                            Bool::false_k => hoBad(),
+                        }
+                    }
+                }
+            }
+            Bool::false_k => match (hoGroupsOk(n2.wrapping_add(1u64), fl)) {
+                Bool::true_k => ho(5u64, 0u64, n2.wrapping_add(1u64), 0u64, n4, hoCommitFl(fl)),
+                Bool::false_k => hoBad(),
+            },
+        },
+    }
+}
+
+pub fn hoV6Dot(n1: u64, n2: u64, n3: u64, n4: u64, fl: u64) -> Ho {
+    match (hoDec(n1, n3, fl)) {
+        Bool::true_k => match (has(fl, 8u64)) {
+            Bool::true_k => match (u64lt(3u64, n4.wrapping_add(1u64))) {
+                Bool::true_k => hoBad(),
+                Bool::false_k => ho(5u64, 0u64, n2, 0u64, n4.wrapping_add(1u64), hoV4Fl(fl)),
+            },
+            Bool::false_k => ho(5u64, 0u64, n2, 0u64, 1u64, hoV4Fl(fl)),
+        },
+        Bool::false_k => hoBad(),
+    }
+}
+
+pub fn hoV6Close(n1: u64, n2: u64, n3: u64, n4: u64, fl: u64) -> Ho {
+    match (has(fl, 8u64)) {
+        Bool::true_k => match (and(hoDec(n1, n3, fl), u64eq(n4.wrapping_add(1u64), 4u64))) {
+            Bool::true_k => match (and(has(fl, 16u64), hoFit(n2.wrapping_add(2u64), fl))) {
+                Bool::true_k => ho(8u64, 0u64, 0u64, 0u64, 0u64, 0u64),
+                Bool::false_k => hoBad(),
+            },
+            Bool::false_k => hoBad(),
+        },
+        Bool::false_k => match (u64nil(n1)) {
+            Bool::true_k => match (and(has(fl, 64u64), and(has(fl, 16u64), hoFit(n2, fl)))) {
+                Bool::true_k => ho(8u64, 0u64, 0u64, 0u64, 0u64, 0u64),
+                Bool::false_k => hoBad(),
+            },
+            Bool::false_k => match (hoGroupsOk(n2.wrapping_add(1u64), fl)) {
+                Bool::true_k => match (and(has(fl, 16u64), hoFit(n2.wrapping_add(1u64), fl))) {
+                    Bool::true_k => ho(8u64, 0u64, 0u64, 0u64, 0u64, 0u64),
+                    Bool::false_k => hoBad(),
+                },
+                Bool::false_k => hoBad(),
+            },
+        },
+    }
+}
+
+pub fn hoV6Byte(n1: u64, n2: u64, n3: u64, n4: u64, fl: u64, b: u8) -> Ho {
+    match (isHex(b)) {
+        Bool::true_k => hoV6Hex(n1, n2, n3, n4, fl, b),
+        Bool::false_k => match (u8eq(b, 58u8)) {
+            Bool::true_k => hoV6Colon(n1, n2, n4, fl),
+            Bool::false_k => match (u8eq(b, 46u8)) {
+                Bool::true_k => hoV6Dot(n1, n2, n3, n4, fl),
+                Bool::false_k => match (u8eq(b, 93u8)) {
+                    Bool::true_k => hoV6Close(n1, n2, n3, n4, fl),
+                    Bool::false_k => hoBad(),
+                },
+            },
+        },
+    }
+}
+
+pub fn hoOpen(b: u8) -> Ho {
+    match (u8eq(b, 118u8)) {
+        Bool::true_k => ho(6u64, 0u64, 0u64, 0u64, 0u64, 0u64),
+        Bool::false_k => match (or(isHex(b), u8eq(b, 58u8))) {
+            Bool::true_k => hoV6Byte(0u64, 0u64, 0u64, 0u64, 0u64, b),
+            Bool::false_k => hoBad(),
+        },
+    }
+}
+
+pub fn hoRegByte(n1: u64, b: u8) -> Ho {
+    match (hoRegC(b)) {
+        Bool::true_k => ho(0u64, n1.wrapping_add(1u64), 0u64, 0u64, 0u64, 0u64),
+        Bool::false_k => match (u8eq(b, 37u8)) {
+            Bool::true_k => ho(1u64, n1, 0u64, 0u64, 0u64, 0u64),
+            Bool::false_k => {
+                let shzus21940 = u64nil(n1);
+                match (u8eq(b, 58u8)) {
+                    Bool::true_k => match (shzus21940) {
+                        Bool::true_k => hoBad(),
+                        Bool::false_k => ho(3u64, 0u64, n1, 0u64, 0u64, 0u64),
+                    },
+                    Bool::false_k => match (and(u8eq(b, 91u8), shzus21940)) {
+                        Bool::true_k => ho(4u64, 0u64, 0u64, 0u64, 0u64, 0u64),
+                        Bool::false_k => hoBad(),
+                    },
+                }
+            }
+        },
+    }
+}
+
+pub fn hoPct1(n1: u64, b: u8) -> Ho {
+    match (isHex(b)) {
+        Bool::true_k => ho(2u64, n1, 0u64, 0u64, 0u64, 0u64),
+        Bool::false_k => hoBad(),
+    }
+}
+
+pub fn hoPct2(n1: u64, b: u8) -> Ho {
+    match (isHex(b)) {
+        Bool::true_k => ho(0u64, n1.wrapping_add(1u64), 0u64, 0u64, 0u64, 0u64),
+        Bool::false_k => hoBad(),
+    }
+}
+
+pub fn hoPortB(ph: u64, b: u8) -> Ho {
+    match (isDigit(b)) {
+        Bool::true_k => ho(ph, 0u64, 1u64, 0u64, 0u64, 0u64),
+        Bool::false_k => hoBad(),
+    }
+}
+
+pub fn hoVFut(n1: u64, b: u8) -> Ho {
+    match (isHex(b)) {
+        Bool::true_k => ho(6u64, n1.wrapping_add(1u64), 0u64, 0u64, 0u64, 0u64),
+        Bool::false_k => match (and(u8eq(b, 46u8), not(u64nil(n1)))) {
+            Bool::true_k => ho(7u64, 0u64, 0u64, 0u64, 0u64, 0u64),
+            Bool::false_k => hoBad(),
+        },
+    }
+}
+
+pub fn hoVTailB(n1: u64, b: u8) -> Ho {
+    match (u8eq(b, 93u8)) {
+        Bool::true_k => match (u64nil(n1)) {
+            Bool::true_k => hoBad(),
+            Bool::false_k => ho(8u64, 0u64, 0u64, 0u64, 0u64, 0u64),
+        },
+        Bool::false_k => match (hoVTail(b)) {
+            Bool::true_k => ho(7u64, n1.wrapping_add(1u64), 0u64, 0u64, 0u64, 0u64),
+            Bool::false_k => hoBad(),
+        },
+    }
+}
+
+pub fn hoAfterB(b: u8) -> Ho {
+    match (u8eq(b, 58u8)) {
+        Bool::true_k => ho(10u64, 0u64, 1u64, 0u64, 0u64, 0u64),
+        Bool::false_k => hoBad(),
+    }
+}
+
+pub fn hoByte(st: Ho, b: u8) -> Ho {
+    match (st) {
+        Ho::ho(ph, n1, n2, n3, n4, fl) => match (u64eq(ph, 9u64)) {
+            Bool::true_k => st,
+            Bool::false_k => match (u64eq(ph, 0u64)) {
+                Bool::true_k => hoRegByte(n1, b),
+                Bool::false_k => match (u64eq(ph, 1u64)) {
+                    Bool::true_k => hoPct1(n1, b),
+                    Bool::false_k => match (u64eq(ph, 2u64)) {
+                        Bool::true_k => hoPct2(n1, b),
+                        Bool::false_k => match (or(u64eq(ph, 3u64), u64eq(ph, 10u64))) {
+                            Bool::true_k => hoPortB(ph, b),
+                            Bool::false_k => match (u64eq(ph, 4u64)) {
+                                Bool::true_k => hoOpen(b),
+                                Bool::false_k => match (u64eq(ph, 5u64)) {
+                                    Bool::true_k => hoV6Byte(n1, n2, n3, n4, fl, b),
+                                    Bool::false_k => match (u64eq(ph, 6u64)) {
+                                        Bool::true_k => hoVFut(n1, b),
+                                        Bool::false_k => match (u64eq(ph, 7u64)) {
+                                            Bool::true_k => hoVTailB(n1, b),
+                                            Bool::false_k => hoAfterB(b),
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    }
+}
+
+pub fn hoStart() -> Ho {
+    ho(0u64, 0u64, 0u64, 0u64, 0u64, 0u64)
+}
+
+pub fn hoFinish(st: Ho) -> u64 {
+    match (st) {
+        Ho::ho(ph, n1, n2, zun3, zun4, zufl) => match (u64eq(ph, 9u64)) {
+            Bool::true_k => 2u64,
+            Bool::false_k => match (u64eq(ph, 0u64)) {
+                Bool::true_k => match (u64nil(n1)) {
+                    Bool::true_k => 2u64,
+                    Bool::false_k => 0u64,
+                },
+                Bool::false_k => match (u64eq(ph, 3u64)) {
+                    Bool::true_k => match (u64nil(n2)) {
+                        Bool::true_k => 2u64,
+                        Bool::false_k => 0u64,
+                    },
+                    Bool::false_k => match (or(u64eq(ph, 8u64), u64eq(ph, 10u64))) {
+                        Bool::true_k => 0u64,
+                        Bool::false_k => 2u64,
+                    },
+                },
+            },
+        },
+    }
+}
+
+pub fn hostClass(s: muro__slice) -> u64 {
+    match (muro__ref_isEmpty(&s)) {
+        Bool::true_k => 1u64,
+        Bool::false_k => {
+            let mut muro__s = hoStart();
+            let mut muro__s_1 = s.clone();
+            while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
+                muro__s = muro__step_8(muro__s_2, &muro__s_1, muro__s);
+            }
+            hoFinish(muro__s)
+        }
+    }
+}
+
+fn muro__step_8(b: u8, zur: &muro__slice, st: Ho) -> Ho {
+    hoByte(st, b)
+}
+
+pub fn originForm(s: muro__slice) -> Bool {
+    match (muro__slice_get((targetView(s)).as_bytes(), 0u64)) {
+        ::std::option::Option::Some(b) => u8eq(b, 47u8),
+        ::std::option::Option::None => false_k(),
+    }
+}
+
+pub fn hostFlagsOf(buf: muro__slice, fl: u64, cls: u64) -> u64 {
+    match (u64eq(cls, 2u64)) {
+        Bool::true_k => withBit(fl, 32u64),
+        Bool::false_k => match (u64eq(cls, 1u64)) {
+            Bool::true_k => {
+                let muro__lit: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 48];
+                match (and(
+                    not(muro__ref_spanEq(
+                        &(versionTok(buf.clone())),
+                        &(muro__slice_static(muro__lit)),
+                    )),
+                    originForm(buf.clone()),
+                )) {
+                    Bool::true_k => withBit(fl, 32u64),
+                    Bool::false_k => fl,
+                }
+            }
+            Bool::false_k => fl,
+        },
+    }
+}
+
+pub fn hostFlags(buf: muro__slice, fl: u64, raw: muro__slice) -> u64 {
+    hostFlagsOf(buf, fl, hostClass(raw))
 }
 
 pub fn finishKnown(
@@ -1325,17 +1757,27 @@ pub fn finishKnown(
 ) -> HSt {
     match (u64eq(wh, 1u64)) {
         Bool::true_k => {
-            let shzus11151 = valueSlice(buf.clone(), mark, muro__ref_contentEnd(&buf, i, ls));
+            let shzus21930 = valueSlice(buf.clone(), mark, muro__ref_contentEnd(&buf, i, ls));
             nextLine(
                 i,
-                clFlags(fl, shzus11151.clone()),
-                clValue(fl, cl, shzus11151.clone()),
+                clFlags(fl, shzus21930.clone()),
+                clValue(fl, cl, shzus21930.clone()),
                 aS,
                 aL,
             )
         }
         Bool::false_k => match (u64eq(wh, 2u64)) {
-            Bool::true_k => nextLine(i, fl, cl, hostBump(aS), 0u64),
+            Bool::true_k => nextLine(
+                i,
+                hostFlags(
+                    buf.clone(),
+                    fl,
+                    valueSlice(buf.clone(), mark, muro__ref_contentEnd(&buf, i, ls)),
+                ),
+                cl,
+                hostBump(aS),
+                0u64,
+            ),
             Bool::false_k => match (u64eq(wh, 3u64)) {
                 Bool::true_k => nextLine(
                     i,
@@ -1397,13 +1839,13 @@ fn muro__ref_nameBare(buf: &muro__slice, ls: u64, i: u64) -> Bool {
 }
 
 pub fn onColon(buf: muro__slice, i: u64, ls: u64, fl: u64, cl: u64, aS: u64, aL: u64) -> HSt {
-    let shzus11167 = withBit(fl, 1u64);
+    let shzus21949 = withBit(fl, 1u64);
     match (muro__ref_nameBare(&buf, ls, i)) {
         Bool::true_k => hst(
             i.wrapping_add(1u64),
             ls,
             1u64,
-            shzus11167,
+            shzus21949,
             cl,
             aS,
             aL,
@@ -1414,7 +1856,7 @@ pub fn onColon(buf: muro__slice, i: u64, ls: u64, fl: u64, cl: u64, aS: u64, aL:
             i.wrapping_add(1u64),
             ls,
             1u64,
-            withBit(shzus11167, 32u64),
+            withBit(shzus21949, 32u64),
             cl,
             aS,
             aL,
@@ -1476,12 +1918,12 @@ pub fn scan(s: muro__slice) -> HSt {
     let mut muro__s = blank();
     let mut muro__s_1 = s.clone();
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        muro__s = muro__step_8(&muro__c, muro__s_2, &muro__s_1, muro__s);
+        muro__s = muro__step_9(&muro__c, muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_8(s: &muro__slice, b: u8, r: &muro__slice, st: HSt) -> HSt {
+fn muro__step_9(s: &muro__slice, b: u8, r: &muro__slice, st: HSt) -> HSt {
     stepB(s.clone(), b, muro__ref_byteIndex(s, r), st)
 }
 
@@ -1669,12 +2111,12 @@ pub fn scanTail(s: muro__slice, base: u64, st: HSt) -> HSt {
         (s.as_bytes().len() as u64).wrapping_sub(base),
     );
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        muro__s = muro__step_9(&muro__c, muro__c_5, muro__s_2, &muro__s_1, muro__s);
+        muro__s = muro__step_10(&muro__c, muro__c_5, muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_9(s: &muro__slice, base: u64, b: u8, r: &muro__slice, acc: HSt) -> HSt {
+fn muro__step_10(s: &muro__slice, base: u64, b: u8, r: &muro__slice, acc: HSt) -> HSt {
     stepB(
         s.clone(),
         b,
@@ -1712,32 +2154,32 @@ pub fn back3(done: u64) -> u64 {
 }
 
 pub fn headerEndRel(suf: muro__slice, base: u64, total: u64) -> u64 {
-    let shzus11179 = takeEnd(
+    let shzus21961 = takeEnd(
         crlfFold(suf.clone()),
         4u64,
         (suf.as_bytes().len() as u64).wrapping_add(1u64),
     );
-    match (u64eq(shzus11179, (suf.as_bytes().len() as u64).wrapping_add(1u64))) {
+    match (u64eq(shzus21961, (suf.as_bytes().len() as u64).wrapping_add(1u64))) {
         Bool::true_k => total.wrapping_add(1u64),
-        Bool::false_k => base.wrapping_add(shzus11179),
+        Bool::false_k => base.wrapping_add(shzus21961),
     }
 }
 
 pub fn headerEndFrom(s: muro__slice, cur: u64) -> u64 {
-    let shzus11158 = cursorDone(cur);
+    let shzus21937 = cursorDone(cur);
     match (and(
         tagged(cur),
-        not(u64lt((s.as_bytes().len() as u64), shzus11158)),
+        not(u64lt((s.as_bytes().len() as u64), shzus21937)),
     )) {
         Bool::true_k => {
-            let shzus11159 = back3(shzus11158);
+            let shzus21938 = back3(shzus21937);
             headerEndRel(
                 muro__slice_sub(
                     s.clone(),
-                    shzus11159,
-                    (s.as_bytes().len() as u64).wrapping_sub(shzus11159),
+                    shzus21938,
+                    (s.as_bytes().len() as u64).wrapping_sub(shzus21938),
                 ),
-                shzus11159,
+                shzus21938,
                 (s.as_bytes().len() as u64),
             )
         }
@@ -1776,18 +2218,18 @@ pub fn hostCountSt(st: HSt) -> u64 {
 }
 
 pub fn hostBadSt(st: HSt, s: muro__slice) -> Bool {
-    let shzus11161 = hostCountSt(st);
+    let shzus21943 = hostCountSt(st);
     let muro__lit: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 48];
     match (muro__ref_spanEq(&(versionTok(s)), &(muro__slice_static(muro__lit)))) {
-        Bool::true_k => u64eq(shzus11161, 2u64),
-        Bool::false_k => not(u64eq(shzus11161, 1u64)),
+        Bool::true_k => u64eq(shzus21943, 2u64),
+        Bool::false_k => not(u64eq(shzus21943, 1u64)),
     }
 }
 
 pub fn keepOfSt(st: HSt, s: muro__slice) -> Keep {
-    let shzus11162 = scanFl(st);
-    match (has(shzus11162, 64u64)) {
-        Bool::true_k => match (has(shzus11162, 16u64)) {
+    let shzus21944 = scanFl(st);
+    match (has(shzus21944, 64u64)) {
+        Bool::true_k => match (has(shzus21944, 16u64)) {
             Bool::true_k => keepzdyes(),
             Bool::false_k => keepzdno(),
         },
@@ -1830,7 +2272,7 @@ pub fn bodyShort(s: muro__slice) -> Bool {
 }
 
 pub fn bodyAt(s: muro__slice) -> u64 {
-    let shzus11180 = muro__ref_pickEnd(
+    let shzus21962 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -1840,16 +2282,16 @@ pub fn bodyAt(s: muro__slice) -> u64 {
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     );
     match (not(u64eq(
-        shzus11180,
+        shzus21962,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ))) {
-        Bool::true_k => shzus11180,
+        Bool::true_k => shzus21962,
         Bool::false_k => (s.as_bytes().len() as u64).wrapping_add(1u64),
     }
 }
 
 pub fn bodyLenSt(st: HSt, s: muro__slice) -> u64 {
-    let shzus11190 = muro__ref_pickEnd(
+    let shzus21972 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -1859,23 +2301,23 @@ pub fn bodyLenSt(st: HSt, s: muro__slice) -> u64 {
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     );
     match (not(u64eq(
-        shzus11190,
+        shzus21972,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ))) {
         Bool::true_k => {
-            let shzus11192 = sawCLSt(st);
-            let shzus11191 = contentLengthSt(st);
+            let shzus21974 = sawCLSt(st);
+            let shzus21973 = contentLengthSt(st);
             match (and(
-                shzus11192,
+                shzus21974,
                 not(and(
-                    shzus11192,
+                    shzus21974,
                     u64lt(
                         (s.as_bytes().len() as u64),
-                        shzus11190.wrapping_add(shzus11191),
+                        shzus21972.wrapping_add(shzus21973),
                     ),
                 )),
             )) {
-                Bool::true_k => shzus11191,
+                Bool::true_k => shzus21973,
                 Bool::false_k => 0u64,
             }
         }
@@ -1884,7 +2326,7 @@ pub fn bodyLenSt(st: HSt, s: muro__slice) -> u64 {
 }
 
 pub fn bodyLen(s: muro__slice) -> u64 {
-    let shzus11210 = muro__ref_pickEnd(
+    let shzus21992 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -1893,25 +2335,25 @@ pub fn bodyLen(s: muro__slice) -> u64 {
         ),
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     );
-    let stzus3060 = scan(s.clone());
+    let stzus10503 = scan(s.clone());
     match (not(u64eq(
-        shzus11210,
+        shzus21992,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ))) {
         Bool::true_k => {
-            let shzus11212 = sawCLSt(stzus3060);
-            let shzus11211 = contentLengthSt(stzus3060);
+            let shzus21994 = sawCLSt(stzus10503);
+            let shzus21993 = contentLengthSt(stzus10503);
             match (and(
-                shzus11212,
+                shzus21994,
                 not(and(
-                    shzus11212,
+                    shzus21994,
                     u64lt(
                         (s.as_bytes().len() as u64),
-                        shzus11210.wrapping_add(shzus11211),
+                        shzus21992.wrapping_add(shzus21993),
                     ),
                 )),
             )) {
-                Bool::true_k => shzus11211,
+                Bool::true_k => shzus21993,
                 Bool::false_k => 0u64,
             }
         }
@@ -1920,7 +2362,7 @@ pub fn bodyLen(s: muro__slice) -> u64 {
 }
 
 pub fn bodyViewSt(st: HSt, s: muro__slice) -> muro__slice {
-    let shzus11217 = muro__ref_pickEnd(
+    let shzus21999 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -1930,24 +2372,24 @@ pub fn bodyViewSt(st: HSt, s: muro__slice) -> muro__slice {
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     );
     match (not(u64eq(
-        shzus11217,
+        shzus21999,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ))) {
         Bool::true_k => {
-            let shzus11219 = sawCLSt(st);
-            let shzus11218 = contentLengthSt(st);
+            let shzus22001 = sawCLSt(st);
+            let shzus22000 = contentLengthSt(st);
             match (and(
-                shzus11219,
+                shzus22001,
                 not(and(
-                    shzus11219,
+                    shzus22001,
                     u64lt(
                         (s.as_bytes().len() as u64),
-                        shzus11217.wrapping_add(shzus11218),
+                        shzus21999.wrapping_add(shzus22000),
                     ),
                 )),
             )) {
-                Bool::true_k => muro__slice_sub(s.clone(), shzus11217, shzus11218),
-                Bool::false_k => muro__slice_sub(s.clone(), shzus11217, 0u64),
+                Bool::true_k => muro__slice_sub(s.clone(), shzus21999, shzus22000),
+                Bool::false_k => muro__slice_sub(s.clone(), shzus21999, 0u64),
             }
         }
         Bool::false_k => muro__slice_sub(
@@ -1959,7 +2401,7 @@ pub fn bodyViewSt(st: HSt, s: muro__slice) -> muro__slice {
 }
 
 pub fn bodyView(s: muro__slice) -> muro__slice {
-    let shzus11221 = muro__ref_pickEnd(
+    let shzus22003 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -1968,26 +2410,26 @@ pub fn bodyView(s: muro__slice) -> muro__slice {
         ),
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     );
-    let stzus3203 = scan(s.clone());
+    let stzus10646 = scan(s.clone());
     match (not(u64eq(
-        shzus11221,
+        shzus22003,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ))) {
         Bool::true_k => {
-            let shzus11223 = sawCLSt(stzus3203);
-            let shzus11222 = contentLengthSt(stzus3203);
+            let shzus22005 = sawCLSt(stzus10646);
+            let shzus22004 = contentLengthSt(stzus10646);
             match (and(
-                shzus11223,
+                shzus22005,
                 not(and(
-                    shzus11223,
+                    shzus22005,
                     u64lt(
                         (s.as_bytes().len() as u64),
-                        shzus11221.wrapping_add(shzus11222),
+                        shzus22003.wrapping_add(shzus22004),
                     ),
                 )),
             )) {
-                Bool::true_k => muro__slice_sub(s.clone(), shzus11221, shzus11222),
-                Bool::false_k => muro__slice_sub(s.clone(), shzus11221, 0u64),
+                Bool::true_k => muro__slice_sub(s.clone(), shzus22003, shzus22004),
+                Bool::false_k => muro__slice_sub(s.clone(), shzus22003, 0u64),
             }
         }
         Bool::false_k => muro__slice_sub(
@@ -2015,14 +2457,14 @@ pub fn methFold(s: muro__slice) -> u64 {
             let mut muro__s = 0u64;
             let mut muro__s_1 = s.clone();
             while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-                muro__s = muro__step_10(muro__s_2, &muro__s_1, muro__s);
+                muro__s = muro__step_11(muro__s_2, &muro__s_1, muro__s);
             }
             muro__s
         }
     }
 }
 
-fn muro__step_10(b: u8, zur: &muro__slice, acc: u64) -> u64 {
+fn muro__step_11(b: u8, zur: &muro__slice, acc: u64) -> u64 {
     methStep(b, acc)
 }
 
@@ -2060,8 +2502,8 @@ fn muro__ref_knownMethod(s: &muro__slice) -> Bool {
 }
 
 pub fn methodCode(s: muro__slice) -> u64 {
-    let shzus11166 = methodView(s.clone());
-    match (u64eq(methFold(shzus11166.clone()), 2u64)) {
+    let shzus21948 = methodView(s.clone());
+    match (u64eq(methFold(shzus21948.clone()), 2u64)) {
         Bool::true_k => 2u64,
         Bool::false_k => {
             let muro__lit: &'static [u8] = &[42];
@@ -2069,12 +2511,12 @@ pub fn methodCode(s: muro__slice) -> u64 {
             match (and(
                 muro__ref_spanEq(&(targetView(s.clone())), &(muro__slice_static(muro__lit))),
                 not(muro__ref_spanEq(
-                    &shzus11166,
+                    &shzus21948,
                     &(muro__slice_static(muro__lit_2)),
                 )),
             )) {
                 Bool::true_k => 2u64,
-                Bool::false_k => match (muro__ref_knownMethod(&shzus11166)) {
+                Bool::false_k => match (muro__ref_knownMethod(&shzus21948)) {
                     Bool::true_k => 0u64,
                     Bool::false_k => 1u64,
                 },
@@ -2084,9 +2526,9 @@ pub fn methodCode(s: muro__slice) -> u64 {
 }
 
 pub fn methodBad(s: muro__slice) -> Bool {
-    let shzus14490 = methodView(s.clone());
+    let shzus26030 = methodView(s.clone());
     u64eq(
-        match (u64eq(methFold(shzus14490.clone()), 2u64)) {
+        match (u64eq(methFold(shzus26030.clone()), 2u64)) {
             Bool::true_k => 2u64,
             Bool::false_k => {
                 let muro__lit: &'static [u8] = &[42];
@@ -2094,13 +2536,13 @@ pub fn methodBad(s: muro__slice) -> Bool {
                 match (and(
                     muro__ref_spanEq(&(targetView(s.clone())), &(muro__slice_static(muro__lit))),
                     not(muro__ref_spanEq(
-                        &shzus14490,
+                        &shzus26030,
                         &(muro__slice_static(muro__lit_2)),
                     )),
                 )) {
                     Bool::true_k => 2u64,
                     Bool::false_k => {
-                        let szus6157 = shzus14490.clone();
+                        let szus14359 = shzus26030.clone();
                         let muro__lit_4: &'static [u8] = &[71, 69, 84];
                         let muro__lit_5: &'static [u8] = &[72, 69, 65, 68];
                         let muro__lit_6: &'static [u8] = &[80, 79, 83, 84];
@@ -2109,28 +2551,31 @@ pub fn methodBad(s: muro__slice) -> Bool {
                         let muro__lit_9: &'static [u8] = &[79, 80, 84, 73, 79, 78, 83];
                         let muro__lit_10: &'static [u8] = &[80, 65, 84, 67, 72];
                         match (or(
-                            muro__ref_spanEq(&szus6157, &(muro__slice_static(muro__lit_4))),
+                            muro__ref_spanEq(&szus14359, &(muro__slice_static(muro__lit_4))),
                             or(
-                                muro__ref_spanEq(&szus6157, &(muro__slice_static(muro__lit_5))),
+                                muro__ref_spanEq(&szus14359, &(muro__slice_static(muro__lit_5))),
                                 or(
-                                    muro__ref_spanEq(&szus6157, &(muro__slice_static(muro__lit_6))),
+                                    muro__ref_spanEq(
+                                        &szus14359,
+                                        &(muro__slice_static(muro__lit_6)),
+                                    ),
                                     or(
                                         muro__ref_spanEq(
-                                            &szus6157,
+                                            &szus14359,
                                             &(muro__slice_static(muro__lit_7)),
                                         ),
                                         or(
                                             muro__ref_spanEq(
-                                                &szus6157,
+                                                &szus14359,
                                                 &(muro__slice_static(muro__lit_8)),
                                             ),
                                             or(
                                                 muro__ref_spanEq(
-                                                    &szus6157,
+                                                    &szus14359,
                                                     &(muro__slice_static(muro__lit_9)),
                                                 ),
                                                 muro__ref_spanEq(
-                                                    &szus6157,
+                                                    &szus14359,
                                                     &(muro__slice_static(muro__lit_10)),
                                                 ),
                                             ),
@@ -2155,15 +2600,15 @@ pub fn teBadSt(st: HSt) -> Bool {
 }
 
 pub fn teUnkSt(st: HSt) -> Bool {
-    let shzus11172 = scanFl(st);
-    and(has(shzus11172, 256u64), not(has(shzus11172, 128u64)))
+    let shzus21954 = scanFl(st);
+    and(has(shzus21954, 256u64), not(has(shzus21954, 128u64)))
 }
 
 pub fn teChunkSt(st: HSt) -> Bool {
-    let shzus11169 = scanFl(st);
+    let shzus21951 = scanFl(st);
     and(
-        has(shzus11169, 512u64),
-        and(not(has(shzus11169, 128u64)), not(has(shzus11169, 256u64))),
+        has(shzus21951, 512u64),
+        and(not(has(shzus21951, 128u64)), not(has(shzus21951, 256u64))),
     )
 }
 
@@ -2185,10 +2630,10 @@ pub fn teCode(s: muro__slice) -> u64 {
 }
 
 pub fn expectCodeSt(st: HSt) -> u64 {
-    let shzus11150 = scanFl(st);
-    match (has(shzus11150, 4096u64)) {
+    let shzus21929 = scanFl(st);
+    match (has(shzus21929, 4096u64)) {
         Bool::true_k => 2u64,
-        Bool::false_k => match (has(shzus11150, 2048u64)) {
+        Bool::false_k => match (has(shzus21929, 2048u64)) {
             Bool::true_k => 1u64,
             Bool::false_k => 0u64,
         },
@@ -2200,8 +2645,8 @@ pub fn expectCode(s: muro__slice) -> u64 {
 }
 
 pub fn streamLenSt(st: HSt, s: muro__slice) -> Bool {
-    let shzus11197 = contentLengthSt(st);
-    let shzus11196 = muro__ref_pickEnd(
+    let shzus21979 = contentLengthSt(st);
+    let shzus21978 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -2212,7 +2657,7 @@ pub fn streamLenSt(st: HSt, s: muro__slice) -> Bool {
     );
     and(
         not(u64eq(
-            shzus11196,
+            shzus21978,
             (s.as_bytes().len() as u64).wrapping_add(1u64),
         )),
         and(
@@ -2220,10 +2665,10 @@ pub fn streamLenSt(st: HSt, s: muro__slice) -> Bool {
                 sawCLSt(st),
                 u64lt(
                     (s.as_bytes().len() as u64),
-                    shzus11196.wrapping_add(shzus11197),
+                    shzus21978.wrapping_add(shzus21979),
                 ),
             ),
-            gt16384(shzus11197),
+            gt16384(shzus21979),
         ),
     )
 }
@@ -2232,9 +2677,9 @@ pub fn hexVal(b: u8) -> u64 {
     match (isDigit(b)) {
         Bool::true_k => (b.wrapping_sub(48u8) as u64),
         Bool::false_k => {
-            let shzus11160 = lower(b);
-            match (and(not(u8lt(shzus11160, 97u8)), not(u8lt(102u8, shzus11160)))) {
-                Bool::true_k => (shzus11160.wrapping_sub(87u8) as u64),
+            let shzus21939 = lower(b);
+            match (and(not(u8lt(shzus21939, 97u8)), not(u8lt(102u8, shzus21939)))) {
+                Bool::true_k => (shzus21939.wrapping_sub(87u8) as u64),
                 Bool::false_k => 16u64,
             }
         }
@@ -2266,60 +2711,256 @@ pub fn ckSizze(acc: u64, total: u64, fl: u64, at: u64, b: u8) -> Ck {
                 at.wrapping_add(1u64),
             ),
         },
-        Bool::false_k => match (u8eq(b, 59u8)) {
-            Bool::true_k => match (has(fl, 8u64)) {
-                Bool::true_k => ck(
-                    1u64,
-                    0u64,
-                    acc,
-                    total,
-                    noBit(fl, 8u64),
-                    at.wrapping_add(1u64),
-                ),
-                Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
-            },
-            Bool::false_k => match (u8eq(b, 13u8)) {
-                Bool::true_k => match (has(fl, 8u64)) {
-                    Bool::true_k => {
-                        let shzus11144 = noBit(fl, 8u64);
-                        match (u64nil(acc)) {
-                            Bool::true_k => ck(
-                                2u64,
-                                0u64,
-                                acc,
-                                total,
-                                withBit(shzus11144, 4u64),
-                                at.wrapping_add(1u64),
-                            ),
-                            Bool::false_k => {
-                                ck(2u64, 0u64, acc, total, shzus11144, at.wrapping_add(1u64))
-                            }
-                        }
-                    }
+        Bool::false_k => {
+            let shzus21922 = has(fl, 8u64);
+            match (u8eq(b, 59u8)) {
+                Bool::true_k => match (shzus21922) {
+                    Bool::true_k => ck(
+                        1u64,
+                        0u64,
+                        acc,
+                        total,
+                        noBit(fl, 8u64),
+                        at.wrapping_add(1u64),
+                    ),
                     Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
                 },
+                Bool::false_k => match (u8eq(b, 13u8)) {
+                    Bool::true_k => match (shzus21922) {
+                        Bool::true_k => {
+                            let shzus21923 = noBit(fl, 8u64);
+                            match (u64nil(acc)) {
+                                Bool::true_k => ck(
+                                    2u64,
+                                    0u64,
+                                    acc,
+                                    total,
+                                    withBit(shzus21923, 4u64),
+                                    at.wrapping_add(1u64),
+                                ),
+                                Bool::false_k => {
+                                    ck(2u64, 0u64, acc, total, shzus21923, at.wrapping_add(1u64))
+                                }
+                            }
+                        }
+                        Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+                    },
+                    Bool::false_k => match (and(leadWS(b), shzus21922)) {
+                        Bool::true_k => ck(
+                            1u64,
+                            8u64,
+                            acc,
+                            total,
+                            noBit(fl, 8u64),
+                            at.wrapping_add(1u64),
+                        ),
+                        Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+                    },
+                },
+            }
+        }
+    }
+}
+
+pub fn ckExtGo(ext: u64, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    ck(1u64, ext, rem, total, fl, at.wrapping_add(1u64))
+}
+
+pub fn ckExtEnd(rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (u64nil(rem)) {
+        Bool::true_k => ck(
+            2u64,
+            0u64,
+            rem,
+            total,
+            withBit(fl, 4u64),
+            at.wrapping_add(1u64),
+        ),
+        Bool::false_k => ck(2u64, 0u64, rem, total, fl, at.wrapping_add(1u64)),
+    }
+}
+
+pub fn qdOk(b: u8) -> Bool {
+    or(
+        u8eq(b, 9u8),
+        or(
+            u8eq(b, 32u8),
+            or(
+                u8eq(b, 33u8),
+                or(
+                    and(not(u8lt(b, 35u8)), not(u8lt(91u8, b))),
+                    or(
+                        and(not(u8lt(b, 93u8)), not(u8lt(126u8, b))),
+                        not(u8lt(b, 128u8)),
+                    ),
+                ),
+            ),
+        ),
+    )
+}
+
+pub fn qpOk(b: u8) -> Bool {
+    or(
+        u8eq(b, 9u8),
+        or(
+            u8eq(b, 32u8),
+            or(
+                and(not(u8lt(b, 33u8)), not(u8lt(126u8, b))),
+                not(u8lt(b, 128u8)),
+            ),
+        ),
+    )
+}
+
+pub fn ckX0(b: u8, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (leadWS(b)) {
+        Bool::true_k => ckExtGo(0u64, rem, total, fl, at),
+        Bool::false_k => match (isTchar(b)) {
+            Bool::true_k => ckExtGo(1u64, rem, total, fl, at),
+            Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+        },
+    }
+}
+
+pub fn ckX1(b: u8, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (isTchar(b)) {
+        Bool::true_k => ckExtGo(1u64, rem, total, fl, at),
+        Bool::false_k => match (leadWS(b)) {
+            Bool::true_k => ckExtGo(2u64, rem, total, fl, at),
+            Bool::false_k => match (u8eq(b, 61u8)) {
+                Bool::true_k => ckExtGo(3u64, rem, total, fl, at),
+                Bool::false_k => match (u8eq(b, 59u8)) {
+                    Bool::true_k => ckExtGo(0u64, rem, total, fl, at),
+                    Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+                },
+            },
+        },
+    }
+}
+
+pub fn ckX2(b: u8, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (leadWS(b)) {
+        Bool::true_k => ckExtGo(2u64, rem, total, fl, at),
+        Bool::false_k => match (u8eq(b, 61u8)) {
+            Bool::true_k => ckExtGo(3u64, rem, total, fl, at),
+            Bool::false_k => match (u8eq(b, 59u8)) {
+                Bool::true_k => ckExtGo(0u64, rem, total, fl, at),
                 Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
             },
         },
     }
 }
 
-pub fn ckExt(rem: u64, total: u64, fl: u64, at: u64, b: u8) -> Ck {
-    match (u8eq(b, 13u8)) {
-        Bool::true_k => match (u64nil(rem)) {
-            Bool::true_k => ck(
-                2u64,
-                0u64,
-                rem,
-                total,
-                withBit(fl, 4u64),
-                at.wrapping_add(1u64),
-            ),
-            Bool::false_k => ck(2u64, 0u64, rem, total, fl, at.wrapping_add(1u64)),
+pub fn ckX3(b: u8, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (leadWS(b)) {
+        Bool::true_k => ckExtGo(3u64, rem, total, fl, at),
+        Bool::false_k => match (isTchar(b)) {
+            Bool::true_k => ckExtGo(4u64, rem, total, fl, at),
+            Bool::false_k => match (u8eq(b, 34u8)) {
+                Bool::true_k => ckExtGo(5u64, rem, total, fl, at),
+                Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+            },
         },
-        Bool::false_k => match (u8eq(b, 10u8)) {
-            Bool::true_k => ckFail(total, at.wrapping_add(1u64)),
-            Bool::false_k => ck(1u64, 0u64, rem, total, fl, at.wrapping_add(1u64)),
+    }
+}
+
+pub fn ckX4(b: u8, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (isTchar(b)) {
+        Bool::true_k => ckExtGo(4u64, rem, total, fl, at),
+        Bool::false_k => match (leadWS(b)) {
+            Bool::true_k => ckExtGo(8u64, rem, total, fl, at),
+            Bool::false_k => match (u8eq(b, 59u8)) {
+                Bool::true_k => ckExtGo(0u64, rem, total, fl, at),
+                Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+            },
+        },
+    }
+}
+
+pub fn ckX5(b: u8, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (u8eq(b, 34u8)) {
+        Bool::true_k => ckExtGo(6u64, rem, total, fl, at),
+        Bool::false_k => match (u8eq(b, 92u8)) {
+            Bool::true_k => ckExtGo(7u64, rem, total, fl, at),
+            Bool::false_k => match (qdOk(b)) {
+                Bool::true_k => ckExtGo(5u64, rem, total, fl, at),
+                Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+            },
+        },
+    }
+}
+
+pub fn ckX6(b: u8, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (leadWS(b)) {
+        Bool::true_k => ckExtGo(8u64, rem, total, fl, at),
+        Bool::false_k => match (u8eq(b, 59u8)) {
+            Bool::true_k => ckExtGo(0u64, rem, total, fl, at),
+            Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+        },
+    }
+}
+
+pub fn ckX7(b: u8, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (qpOk(b)) {
+        Bool::true_k => ckExtGo(5u64, rem, total, fl, at),
+        Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+    }
+}
+
+pub fn ckX8(b: u8, rem: u64, total: u64, fl: u64, at: u64) -> Ck {
+    match (leadWS(b)) {
+        Bool::true_k => ckExtGo(8u64, rem, total, fl, at),
+        Bool::false_k => match (u8eq(b, 59u8)) {
+            Bool::true_k => ckExtGo(0u64, rem, total, fl, at),
+            Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+        },
+    }
+}
+
+pub fn ckExtCrOk(ext: u64) -> Bool {
+    or(u64eq(ext, 1u64), or(u64eq(ext, 4u64), u64eq(ext, 6u64)))
+}
+
+pub fn ckExtOn(ext: u64, rem: u64, total: u64, fl: u64, at: u64, b: u8) -> Ck {
+    match (u64eq(ext, 0u64)) {
+        Bool::true_k => ckX0(b, rem, total, fl, at),
+        Bool::false_k => match (u64eq(ext, 1u64)) {
+            Bool::true_k => ckX1(b, rem, total, fl, at),
+            Bool::false_k => match (u64eq(ext, 2u64)) {
+                Bool::true_k => ckX2(b, rem, total, fl, at),
+                Bool::false_k => match (u64eq(ext, 3u64)) {
+                    Bool::true_k => ckX3(b, rem, total, fl, at),
+                    Bool::false_k => match (u64eq(ext, 4u64)) {
+                        Bool::true_k => ckX4(b, rem, total, fl, at),
+                        Bool::false_k => match (u64eq(ext, 5u64)) {
+                            Bool::true_k => ckX5(b, rem, total, fl, at),
+                            Bool::false_k => match (u64eq(ext, 6u64)) {
+                                Bool::true_k => ckX6(b, rem, total, fl, at),
+                                Bool::false_k => match (u64eq(ext, 7u64)) {
+                                    Bool::true_k => ckX7(b, rem, total, fl, at),
+                                    Bool::false_k => match (u64eq(ext, 8u64)) {
+                                        Bool::true_k => ckX8(b, rem, total, fl, at),
+                                        Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    }
+}
+
+pub fn ckExt(ext: u64, rem: u64, total: u64, fl: u64, at: u64, b: u8) -> Ck {
+    match (u8eq(b, 10u8)) {
+        Bool::true_k => ckFail(total, at.wrapping_add(1u64)),
+        Bool::false_k => match (u8eq(b, 13u8)) {
+            Bool::true_k => match (ckExtCrOk(ext)) {
+                Bool::true_k => ckExtEnd(rem, total, fl, at),
+                Bool::false_k => ckFail(total, at.wrapping_add(1u64)),
+            },
+            Bool::false_k => ckExtOn(ext, rem, total, fl, at, b),
         },
     }
 }
@@ -2469,7 +3110,7 @@ pub fn ckByte(st: Ck, b: u8) -> Ck {
             Bool::false_k => match (u64eq(ph, 0u64)) {
                 Bool::true_k => ckSizze(acc, total, fl, at, b),
                 Bool::false_k => match (u64eq(ph, 1u64)) {
-                    Bool::true_k => ckExt(rem, total, fl, at, b),
+                    Bool::true_k => ckExt(acc, rem, total, fl, at, b),
                     Bool::false_k => match (u64eq(ph, 2u64)) {
                         Bool::true_k => ckSizzeLf(rem, total, fl, at, b),
                         Bool::false_k => match (u64eq(ph, 3u64)) {
@@ -2525,7 +3166,7 @@ pub fn ckBad(st: Ck) -> Bool {
 }
 
 pub fn bodyTail(s: muro__slice) -> muro__slice {
-    let shzus11200 = muro__ref_pickEnd(
+    let shzus21982 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -2535,20 +3176,20 @@ pub fn bodyTail(s: muro__slice) -> muro__slice {
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     );
     match (not(u64eq(
-        shzus11200,
+        shzus21982,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ))) {
         Bool::true_k => muro__slice_sub(
             s.clone(),
-            shzus11200,
-            (s.as_bytes().len() as u64).wrapping_sub(shzus11200),
+            shzus21982,
+            (s.as_bytes().len() as u64).wrapping_sub(shzus21982),
         ),
         Bool::false_k => muro__slice_empty(),
     }
 }
 
 pub fn tailLen(s: muro__slice) -> u64 {
-    let shzus11182 = muro__ref_pickEnd(
+    let shzus21964 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -2558,10 +3199,10 @@ pub fn tailLen(s: muro__slice) -> u64 {
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     );
     match (not(u64eq(
-        shzus11182,
+        shzus21964,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ))) {
-        Bool::true_k => (s.as_bytes().len() as u64).wrapping_sub(shzus11182),
+        Bool::true_k => (s.as_bytes().len() as u64).wrapping_sub(shzus21964),
         Bool::false_k => 0u64,
     }
 }
@@ -2612,11 +3253,11 @@ pub fn rememberEnd(hend: u64, s: muro__slice) -> u64 {
 pub fn bodyTailAt(hend: u64, s: muro__slice) -> muro__slice {
     match (headersDoneAt(hend, s.clone())) {
         Bool::true_k => {
-            let shzus11214 = headerEndAt(hend, s.clone());
+            let shzus21996 = headerEndAt(hend, s.clone());
             muro__slice_sub(
                 s.clone(),
-                shzus11214,
-                (s.as_bytes().len() as u64).wrapping_sub(shzus11214),
+                shzus21996,
+                (s.as_bytes().len() as u64).wrapping_sub(shzus21996),
             )
         }
         Bool::false_k => muro__slice_empty(),
@@ -2624,9 +3265,9 @@ pub fn bodyTailAt(hend: u64, s: muro__slice) -> muro__slice {
 }
 
 pub fn chunkScanAt(hend: u64, s: muro__slice) -> Ck {
-    let shzus11220 = muro__ref_endKnown(hend, &s);
+    let shzus22002 = muro__ref_endKnown(hend, &s);
     let mut muro__s = ckStart();
-    let mut muro__s_2 = match (match (shzus11220) {
+    let mut muro__s_2 = match (match (shzus22002) {
         Bool::true_k => true_k(),
         Bool::false_k => not(u64eq(
             muro__ref_pickEnd(
@@ -2643,7 +3284,7 @@ pub fn chunkScanAt(hend: u64, s: muro__slice) -> Ck {
     }) {
         Bool::true_k => muro__slice_sub(
             s.clone(),
-            match (shzus11220) {
+            match (shzus22002) {
                 Bool::true_k => hend,
                 Bool::false_k => muro__ref_pickEnd(
                     &s,
@@ -2655,7 +3296,7 @@ pub fn chunkScanAt(hend: u64, s: muro__slice) -> Ck {
                     (s.as_bytes().len() as u64).wrapping_add(1u64),
                 ),
             },
-            (s.as_bytes().len() as u64).wrapping_sub(match (shzus11220) {
+            (s.as_bytes().len() as u64).wrapping_sub(match (shzus22002) {
                 Bool::true_k => hend,
                 Bool::false_k => muro__ref_pickEnd(
                     &s,
@@ -2671,18 +3312,18 @@ pub fn chunkScanAt(hend: u64, s: muro__slice) -> Ck {
         Bool::false_k => muro__slice_empty(),
     };
     while let ::std::option::Option::Some(muro__s_3) = muro__slice_pop(&mut muro__s_2) {
-        muro__s = muro__step_11(muro__s_3, &muro__s_2, muro__s);
+        muro__s = muro__step_12(muro__s_3, &muro__s_2, muro__s);
     }
     muro__s
 }
 
-fn muro__step_11(b: u8, zur: &muro__slice, st: Ck) -> Ck {
+fn muro__step_12(b: u8, zur: &muro__slice, st: Ck) -> Ck {
     ckByte(st, b)
 }
 
 pub fn tailLenAt(hend: u64, s: muro__slice) -> u64 {
-    let shzus11198 = muro__ref_endKnown(hend, &s);
-    match (match (shzus11198) {
+    let shzus21980 = muro__ref_endKnown(hend, &s);
+    match (match (shzus21980) {
         Bool::true_k => true_k(),
         Bool::false_k => not(u64eq(
             muro__ref_pickEnd(
@@ -2697,7 +3338,7 @@ pub fn tailLenAt(hend: u64, s: muro__slice) -> u64 {
             (s.as_bytes().len() as u64).wrapping_add(1u64),
         )),
     }) {
-        Bool::true_k => (s.as_bytes().len() as u64).wrapping_sub(match (shzus11198) {
+        Bool::true_k => (s.as_bytes().len() as u64).wrapping_sub(match (shzus21980) {
             Bool::true_k => hend,
             Bool::false_k => muro__ref_pickEnd(
                 &s,
@@ -2714,8 +3355,8 @@ pub fn tailLenAt(hend: u64, s: muro__slice) -> u64 {
 }
 
 pub fn bodyAtAt(hend: u64, s: muro__slice) -> u64 {
-    let shzus11189 = muro__ref_endKnown(hend, &s);
-    match (match (shzus11189) {
+    let shzus21971 = muro__ref_endKnown(hend, &s);
+    match (match (shzus21971) {
         Bool::true_k => true_k(),
         Bool::false_k => not(u64eq(
             muro__ref_pickEnd(
@@ -2730,7 +3371,7 @@ pub fn bodyAtAt(hend: u64, s: muro__slice) -> u64 {
             (s.as_bytes().len() as u64).wrapping_add(1u64),
         )),
     }) {
-        Bool::true_k => match (shzus11189) {
+        Bool::true_k => match (shzus21971) {
             Bool::true_k => hend,
             Bool::false_k => muro__ref_pickEnd(
                 &s,
@@ -2757,10 +3398,10 @@ pub fn bodyShortAt(hend: u64, st: HSt, s: muro__slice) -> Bool {
 }
 
 pub fn streamLenAt(hend: u64, st: HSt, s: muro__slice) -> Bool {
-    let shzus11209 = contentLengthSt(st);
-    let shzus11208 = muro__ref_endKnown(hend, &s);
+    let shzus21991 = contentLengthSt(st);
+    let shzus21990 = muro__ref_endKnown(hend, &s);
     and(
-        match (shzus11208) {
+        match (shzus21990) {
             Bool::true_k => true_k(),
             Bool::false_k => not(u64eq(
                 muro__ref_pickEnd(
@@ -2780,7 +3421,7 @@ pub fn streamLenAt(hend: u64, st: HSt, s: muro__slice) -> Bool {
                 sawCLSt(st),
                 u64lt(
                     (s.as_bytes().len() as u64),
-                    match (shzus11208) {
+                    match (shzus21990) {
                         Bool::true_k => hend,
                         Bool::false_k => muro__ref_pickEnd(
                             &s,
@@ -2792,17 +3433,17 @@ pub fn streamLenAt(hend: u64, st: HSt, s: muro__slice) -> Bool {
                             (s.as_bytes().len() as u64).wrapping_add(1u64),
                         ),
                     }
-                    .wrapping_add(shzus11209),
+                    .wrapping_add(shzus21991),
                 ),
             ),
-            gt16384(shzus11209),
+            gt16384(shzus21991),
         ),
     )
 }
 
 pub fn bodyLenAt(hend: u64, st: HSt, s: muro__slice) -> u64 {
-    let shzus11204 = muro__ref_endKnown(hend, &s);
-    match (match (shzus11204) {
+    let shzus21986 = muro__ref_endKnown(hend, &s);
+    match (match (shzus21986) {
         Bool::true_k => true_k(),
         Bool::false_k => not(u64eq(
             muro__ref_pickEnd(
@@ -2818,15 +3459,15 @@ pub fn bodyLenAt(hend: u64, st: HSt, s: muro__slice) -> u64 {
         )),
     }) {
         Bool::true_k => {
-            let shzus11206 = sawCLSt(st);
-            let shzus11205 = contentLengthSt(st);
+            let shzus21988 = sawCLSt(st);
+            let shzus21987 = contentLengthSt(st);
             match (and(
-                shzus11206,
+                shzus21988,
                 not(and(
-                    shzus11206,
+                    shzus21988,
                     u64lt(
                         (s.as_bytes().len() as u64),
-                        match (shzus11204) {
+                        match (shzus21986) {
                             Bool::true_k => hend,
                             Bool::false_k => muro__ref_pickEnd(
                                 &s,
@@ -2838,11 +3479,11 @@ pub fn bodyLenAt(hend: u64, st: HSt, s: muro__slice) -> u64 {
                                 (s.as_bytes().len() as u64).wrapping_add(1u64),
                             ),
                         }
-                        .wrapping_add(shzus11205),
+                        .wrapping_add(shzus21987),
                     ),
                 )),
             )) {
-                Bool::true_k => shzus11205,
+                Bool::true_k => shzus21987,
                 Bool::false_k => 0u64,
             }
         }
@@ -2857,10 +3498,10 @@ pub fn chunkStatusAt(hend: u64, s: muro__slice) -> Status {
             Bool::false_k => match (u64eq(ph, 8u64)) {
                 Bool::true_k => statuszdok(),
                 Bool::false_k => {
-                    let shzus11207 = muro__ref_endKnown(hend, &s);
+                    let shzus21989 = muro__ref_endKnown(hend, &s);
                     match (u64lt(
                         16384u64,
-                        match (match (shzus11207) {
+                        match (match (shzus21989) {
                             Bool::true_k => true_k(),
                             Bool::false_k => not(u64eq(
                                 muro__ref_pickEnd(
@@ -2876,7 +3517,7 @@ pub fn chunkStatusAt(hend: u64, s: muro__slice) -> Status {
                             )),
                         }) {
                             Bool::true_k => {
-                                (s.as_bytes().len() as u64).wrapping_sub(match (shzus11207) {
+                                (s.as_bytes().len() as u64).wrapping_sub(match (shzus21989) {
                                     Bool::true_k => hend,
                                     Bool::false_k => muro__ref_pickEnd(
                                         &s,
@@ -2905,6 +3546,10 @@ pub fn isCtl(b: u8) -> Bool {
     or(u8eq(b, 127u8), u8lt(b, 32u8))
 }
 
+pub fn isReqByte(b: u8) -> Bool {
+    and(not(isCtl(b)), u8lt(b, 128u8))
+}
+
 pub fn hdPh(a: u64) -> u64 {
     (a & 3u64)
 }
@@ -2925,28 +3570,28 @@ pub fn hdSetN(a: u64, n: u64) -> u64 {
 }
 
 pub fn hdEndLine(a: u64) -> u64 {
-    let shzus11153 = hdPh(a);
-    let shzus11152 = noBit(a, 4u64);
-    match (u64eq(shzus11153, 0u64)) {
-        Bool::true_k => hdSetN(hdSetPh(shzus11152, 1u64), 0u64),
-        Bool::false_k => match (u64eq(shzus11153, 2u64)) {
-            Bool::true_k => hdSetN(hdSetPh(shzus11152, 1u64), 0u64),
-            Bool::false_k => match (u64eq(shzus11153, 1u64)) {
+    let shzus21932 = hdPh(a);
+    let shzus21931 = noBit(a, 4u64);
+    match (u64eq(shzus21932, 0u64)) {
+        Bool::true_k => hdSetN(hdSetPh(shzus21931, 1u64), 0u64),
+        Bool::false_k => match (u64eq(shzus21932, 2u64)) {
+            Bool::true_k => hdSetN(hdSetPh(shzus21931, 1u64), 0u64),
+            Bool::false_k => match (u64eq(shzus21932, 1u64)) {
                 Bool::true_k => match (u64nil(hdN(a))) {
-                    Bool::true_k => hdSetN(hdSetPh(shzus11152, 3u64), 0u64),
-                    Bool::false_k => withBit(shzus11152, 8u64),
+                    Bool::true_k => hdSetN(hdSetPh(shzus21931, 3u64), 0u64),
+                    Bool::false_k => withBit(shzus21931, 8u64),
                 },
-                Bool::false_k => shzus11152,
+                Bool::false_k => shzus21931,
             },
         },
     }
 }
 
 pub fn hdSee(b: u8, a: u64) -> u64 {
-    let shzus11157 = hdPh(a);
-    match (or(has(a, 8u64), u64eq(shzus11157, 3u64))) {
+    let shzus21936 = hdPh(a);
+    match (or(has(a, 8u64), u64eq(shzus21936, 3u64))) {
         Bool::true_k => a,
-        Bool::false_k => match (u64eq(shzus11157, 1u64)) {
+        Bool::false_k => match (u64eq(shzus21936, 1u64)) {
             Bool::true_k => match (u8eq(b, 58u8)) {
                 Bool::true_k => match (u64nil(hdN(a))) {
                     Bool::true_k => withBit(a, 8u64),
@@ -2958,11 +3603,14 @@ pub fn hdSee(b: u8, a: u64) -> u64 {
                 },
             },
             Bool::false_k => match (isCtl(b)) {
-                Bool::true_k => match (and(u64eq(shzus11157, 2u64), u8eq(b, 9u8))) {
+                Bool::true_k => match (and(u64eq(shzus21936, 2u64), u8eq(b, 9u8))) {
                     Bool::true_k => a,
                     Bool::false_k => withBit(a, 8u64),
                 },
-                Bool::false_k => a,
+                Bool::false_k => match (and(u64eq(shzus21936, 0u64), not(u8lt(b, 128u8)))) {
+                    Bool::true_k => withBit(a, 8u64),
+                    Bool::false_k => a,
+                },
             },
         },
     }
@@ -2988,12 +3636,12 @@ pub fn hdFold(s: muro__slice) -> u64 {
     let mut muro__s = 0u64;
     let mut muro__s_1 = s;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        muro__s = muro__step_12(muro__s_2, &muro__s_1, muro__s);
+        muro__s = muro__step_13(muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_12(b: u8, zur: &muro__slice, a: u64) -> u64 {
+fn muro__step_13(b: u8, zur: &muro__slice, a: u64) -> u64 {
     hdByte(b, a)
 }
 
@@ -3005,30 +3653,17 @@ pub fn hdFinish(a: u64) -> u64 {
 }
 
 pub fn clsStep(ok: Bool, acc: u64) -> u64 {
-    let shzus11147 = leadStop();
-    match (u64nil((acc & shzus11147))) {
+    let shzus21926 = leadStop();
+    match (u64nil((acc & shzus21926))) {
         Bool::true_k => match (ok) {
             Bool::true_k => acc.wrapping_add(1u64),
-            Bool::false_k => (acc | shzus11147),
+            Bool::false_k => (acc | shzus21926),
         },
         Bool::false_k => acc,
     }
 }
 
-pub fn skipCtl(s: muro__slice) -> u64 {
-    let mut muro__s = 0u64;
-    let mut muro__s_1 = s;
-    while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        muro__s = muro__step_13(muro__s_2, &muro__s_1, muro__s);
-    }
-    muro__s
-}
-
-fn muro__step_13(b: u8, zur: &muro__slice, acc: u64) -> u64 {
-    clsStep(not(isCtl(b)), acc)
-}
-
-pub fn skipName(s: muro__slice) -> u64 {
+pub fn skipReq(s: muro__slice) -> u64 {
     let mut muro__s = 0u64;
     let mut muro__s_1 = s;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
@@ -3038,6 +3673,19 @@ pub fn skipName(s: muro__slice) -> u64 {
 }
 
 fn muro__step_14(b: u8, zur: &muro__slice, acc: u64) -> u64 {
+    clsStep(isReqByte(b), acc)
+}
+
+pub fn skipName(s: muro__slice) -> u64 {
+    let mut muro__s = 0u64;
+    let mut muro__s_1 = s;
+    while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
+        muro__s = muro__step_15(muro__s_2, &muro__s_1, muro__s);
+    }
+    muro__s
+}
+
+fn muro__step_15(b: u8, zur: &muro__slice, acc: u64) -> u64 {
     clsStep(isTchar(b), acc)
 }
 
@@ -3049,12 +3697,12 @@ pub fn skipVal(s: muro__slice) -> u64 {
     let mut muro__s = 0u64;
     let mut muro__s_1 = s;
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        muro__s = muro__step_15(muro__s_2, &muro__s_1, muro__s);
+        muro__s = muro__step_16(muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_15(b: u8, zur: &muro__slice, acc: u64) -> u64 {
+fn muro__step_16(b: u8, zur: &muro__slice, acc: u64) -> u64 {
     clsStep(valOk(b), acc)
 }
 
@@ -3079,15 +3727,15 @@ pub fn hdSpan(buf: muro__slice, mark: u64, endI: u64) -> muro__slice {
 }
 
 pub fn hdOnColon(buf: muro__slice, i: u64, a: u64) -> u64 {
-    let shzus11155 = hdPh(a);
-    match (or(has(a, 8u64), u64eq(shzus11155, 3u64))) {
+    let shzus21934 = hdPh(a);
+    match (or(has(a, 8u64), u64eq(shzus21934, 3u64))) {
         Bool::true_k => a,
-        Bool::false_k => match (u64eq(shzus11155, 1u64)) {
+        Bool::false_k => match (u64eq(shzus21934, 1u64)) {
             Bool::true_k => {
-                let shzus11156 = hdSpan(buf, hdMark(a), i);
+                let shzus21935 = hdSpan(buf, hdMark(a), i);
                 match (and(
-                    not(u64nil((shzus11156.as_bytes().len() as u64))),
-                    muro__ref_spanAll(skipName(shzus11156.clone()), &shzus11156),
+                    not(u64nil((shzus21935.as_bytes().len() as u64))),
+                    muro__ref_spanAll(skipName(shzus21935.clone()), &shzus21935),
                 )) {
                     Bool::true_k => hdPack(2u64, i.wrapping_add(1u64)),
                     Bool::false_k => withBit(a, 8u64),
@@ -3099,18 +3747,18 @@ pub fn hdOnColon(buf: muro__slice, i: u64, a: u64) -> u64 {
 }
 
 pub fn hdLine(i: u64, a: u64, sp: muro__slice) -> u64 {
-    let shzus11154 = hdPh(a);
-    match (u64eq(shzus11154, 0u64)) {
-        Bool::true_k => match (muro__ref_spanAll(skipCtl(sp.clone()), &sp)) {
+    let shzus21933 = hdPh(a);
+    match (u64eq(shzus21933, 0u64)) {
+        Bool::true_k => match (muro__ref_spanAll(skipReq(sp.clone()), &sp)) {
             Bool::true_k => hdPack(1u64, i.wrapping_add(1u64)),
             Bool::false_k => withBit(a, 8u64),
         },
-        Bool::false_k => match (u64eq(shzus11154, 1u64)) {
+        Bool::false_k => match (u64eq(shzus21933, 1u64)) {
             Bool::true_k => match (u64nil((sp.as_bytes().len() as u64))) {
                 Bool::true_k => hdPack(3u64, i.wrapping_add(1u64)),
                 Bool::false_k => withBit(a, 8u64),
             },
-            Bool::false_k => match (u64eq(shzus11154, 2u64)) {
+            Bool::false_k => match (u64eq(shzus21933, 2u64)) {
                 Bool::true_k => match (muro__ref_spanAll(skipVal(sp.clone()), &sp)) {
                     Bool::true_k => hdPack(1u64, i.wrapping_add(1u64)),
                     Bool::false_k => withBit(a, 8u64),
@@ -3146,12 +3794,12 @@ pub fn hdScan(s: muro__slice) -> u64 {
     let mut muro__s = 0u64;
     let mut muro__s_1 = s.clone();
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        muro__s = muro__step_16(&muro__c, muro__s_2, &muro__s_1, muro__s);
+        muro__s = muro__step_17(&muro__c, muro__s_2, &muro__s_1, muro__s);
     }
     muro__s
 }
 
-fn muro__step_16(s: &muro__slice, b: u8, r: &muro__slice, a: u64) -> u64 {
+fn muro__step_17(s: &muro__slice, b: u8, r: &muro__slice, a: u64) -> u64 {
     hdStep(s.clone(), b, muro__ref_byteIndex(s, r), a)
 }
 
@@ -3167,7 +3815,7 @@ pub fn headSlow(s: muro__slice) -> Bool {
 }
 
 pub fn headOk(s: muro__slice) -> Bool {
-    let shzus11181 = muro__ref_pickEnd(
+    let shzus21963 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -3177,11 +3825,11 @@ pub fn headOk(s: muro__slice) -> Bool {
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     );
     match (not(u64eq(
-        shzus11181,
+        shzus21963,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ))) {
         Bool::true_k => not(has(
-            hdFinish(hdScan(muro__slice_sub(s.clone(), 0u64, shzus11181))),
+            hdFinish(hdScan(muro__slice_sub(s.clone(), 0u64, shzus21963))),
             8u64,
         )),
         Bool::false_k => true_k(),
@@ -3192,8 +3840,8 @@ pub fn statusOfAt(hend: u64, st: HSt, s: muro__slice) -> Status {
     match (has(scanFl(st), 8192u64)) {
         Bool::true_k => statuszdmalformed(),
         Bool::false_k => {
-            let shzus14525 = muro__ref_endKnown(hend, &s);
-            match (match (shzus14525) {
+            let shzus26067 = muro__ref_endKnown(hend, &s);
+            match (match (shzus26067) {
                 Bool::true_k => true_k(),
                 Bool::false_k => not(u64eq(
                     muro__ref_pickEnd(
@@ -3208,7 +3856,7 @@ pub fn statusOfAt(hend: u64, st: HSt, s: muro__slice) -> Status {
                     (s.as_bytes().len() as u64).wrapping_add(1u64),
                 )),
             }) {
-                Bool::true_k => match (gt16384(match (shzus14525) {
+                Bool::true_k => match (gt16384(match (shzus26067) {
                     Bool::true_k => hend,
                     Bool::false_k => muro__ref_pickEnd(
                         &s,
@@ -3222,25 +3870,25 @@ pub fn statusOfAt(hend: u64, st: HSt, s: muro__slice) -> Status {
                 })) {
                     Bool::true_k => statuszdmalformed(),
                     Bool::false_k => {
-                        let shzus14529 = targetView(s.clone());
-                        let shzus14528 = methodView(s.clone());
-                        let shzus14527 = lineOf(s.clone());
+                        let shzus26071 = targetView(s.clone());
+                        let shzus26070 = methodView(s.clone());
+                        let shzus26069 = lineOf(s.clone());
                         let muro__lit: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 48];
-                        let shzus14526 = muro__ref_spanEq(
-                            &(muro__slice_after(muro__slice_after(shzus14527.clone(), 32u8), 32u8)),
+                        let shzus26068 = muro__ref_spanEq(
+                            &(muro__slice_after(muro__slice_after(shzus26069.clone(), 32u8), 32u8)),
                             &(muro__slice_static(muro__lit)),
                         );
                         let muro__lit_6: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 49];
                         match (and(
-                            not(muro__ref_isEmpty(&shzus14529)),
+                            not(muro__ref_isEmpty(&shzus26071)),
                             and(
                                 not(or(
                                     u64eq(
-                                        (shzus14528.as_bytes().len() as u64),
+                                        (shzus26070.as_bytes().len() as u64),
                                         (muro__bytes_until(s.as_bytes(), 10u8).len() as u64),
                                     ),
                                     u64eq(
-                                        (shzus14529.as_bytes().len() as u64),
+                                        (shzus26071.as_bytes().len() as u64),
                                         (muro__bytes_after(
                                             muro__bytes_until(s.as_bytes(), 10u8),
                                             32u8,
@@ -3251,17 +3899,17 @@ pub fn statusOfAt(hend: u64, st: HSt, s: muro__slice) -> Status {
                                 or(
                                     muro__ref_spanEq(
                                         &(muro__slice_after(
-                                            muro__slice_after(shzus14527.clone(), 32u8),
+                                            muro__slice_after(shzus26069.clone(), 32u8),
                                             32u8,
                                         )),
                                         &(muro__slice_static(muro__lit_6)),
                                     ),
-                                    shzus14526,
+                                    shzus26068,
                                 ),
                             ),
                         )) {
                             Bool::true_k => {
-                                let shzus14531 = muro__ref_pickEnd(
+                                let shzus26073 = muro__ref_pickEnd(
                                     &s,
                                     takeEnd(
                                         crlfFold(s.clone()),
@@ -3270,18 +3918,18 @@ pub fn statusOfAt(hend: u64, st: HSt, s: muro__slice) -> Status {
                                     ),
                                     (s.as_bytes().len() as u64).wrapping_add(1u64),
                                 );
-                                let shzus14530 = not(u64eq(
-                                    shzus14531,
+                                let shzus26072 = not(u64eq(
+                                    shzus26073,
                                     (s.as_bytes().len() as u64).wrapping_add(1u64),
                                 ));
                                 match (and(
                                     headersOkSt(st),
-                                    match (shzus14530) {
+                                    match (shzus26072) {
                                         Bool::true_k => not(has(
                                             hdFinish(hdScan(muro__slice_sub(
                                                 s.clone(),
                                                 0u64,
-                                                shzus14531,
+                                                shzus26073,
                                             ))),
                                             8u64,
                                         )),
@@ -3289,16 +3937,16 @@ pub fn statusOfAt(hend: u64, st: HSt, s: muro__slice) -> Status {
                                     },
                                 )) {
                                     Bool::true_k => {
-                                        let shzus14532 = hostCountSt(st);
-                                        match ((or(u64eq(match ((u64eq(methFold(shzus14528.clone()), 2u64))) {
+                                        let shzus26074 = hostCountSt(st);
+                                        match ((or(u64eq(match ((u64eq(methFold(shzus26070.clone()), 2u64))) {
                                             Bool::true_k => 2u64,
                                             Bool::false_k => {
                                                 let muro__lit_10: &'static [u8] = &[42];
                                                 let muro__lit_11: &'static [u8] = &[79, 80, 84, 73, 79, 78, 83];
-                                                match ((and(muro__ref_spanEq(&shzus14529, &(muro__slice_static(muro__lit_10))), not(muro__ref_spanEq(&shzus14528, &(muro__slice_static(muro__lit_11))))))) {
+                                                match ((and(muro__ref_spanEq(&shzus26071, &(muro__slice_static(muro__lit_10))), not(muro__ref_spanEq(&shzus26070, &(muro__slice_static(muro__lit_11))))))) {
                                                     Bool::true_k => 2u64,
                                                     Bool::false_k => {
-                                                        let szus9074 = shzus14528.clone();
+                                                        let szus20611 = shzus26070.clone();
                                                         let muro__lit_13: &'static [u8] = &[71, 69, 84];
                                                         let muro__lit_14: &'static [u8] = &[72, 69, 65, 68];
                                                         let muro__lit_15: &'static [u8] = &[80, 79, 83, 84];
@@ -3306,33 +3954,33 @@ pub fn statusOfAt(hend: u64, st: HSt, s: muro__slice) -> Status {
                                                         let muro__lit_17: &'static [u8] = &[68, 69, 76, 69, 84, 69];
                                                         let muro__lit_18: &'static [u8] = &[79, 80, 84, 73, 79, 78, 83];
                                                         let muro__lit_19: &'static [u8] = &[80, 65, 84, 67, 72];
-                                                        match ((or(muro__ref_spanEq(&szus9074, &(muro__slice_static(muro__lit_13))), or(muro__ref_spanEq(&szus9074, &(muro__slice_static(muro__lit_14))), or(muro__ref_spanEq(&szus9074, &(muro__slice_static(muro__lit_15))), or(muro__ref_spanEq(&szus9074, &(muro__slice_static(muro__lit_16))), or(muro__ref_spanEq(&szus9074, &(muro__slice_static(muro__lit_17))), or(muro__ref_spanEq(&szus9074, &(muro__slice_static(muro__lit_18))), muro__ref_spanEq(&szus9074, &(muro__slice_static(muro__lit_19))))))))))) {
+                                                        match ((or(muro__ref_spanEq(&szus20611, &(muro__slice_static(muro__lit_13))), or(muro__ref_spanEq(&szus20611, &(muro__slice_static(muro__lit_14))), or(muro__ref_spanEq(&szus20611, &(muro__slice_static(muro__lit_15))), or(muro__ref_spanEq(&szus20611, &(muro__slice_static(muro__lit_16))), or(muro__ref_spanEq(&szus20611, &(muro__slice_static(muro__lit_17))), or(muro__ref_spanEq(&szus20611, &(muro__slice_static(muro__lit_18))), muro__ref_spanEq(&szus20611, &(muro__slice_static(muro__lit_19))))))))))) {
                                                             Bool::true_k => 0u64,
                                                             Bool::false_k => 1u64,
                                                         }
                                                     },
                                                 }
                                             },
-                                        }, 2u64), or(teBadSt(st), match ((shzus14526)) {
-                                            Bool::true_k => u64eq(shzus14532, 2u64),
-                                            Bool::false_k => not(u64eq(shzus14532, 1u64)),
+                                        }, 2u64), or(teBadSt(st), match ((shzus26068)) {
+                                            Bool::true_k => u64eq(shzus26074, 2u64),
+                                            Bool::false_k => not(u64eq(shzus26074, 1u64)),
                                         })))) {
                                             Bool::true_k => statuszdmalformed(),
                                             Bool::false_k => match ((teUnkSt(st))) {
                                                 Bool::true_k => statuszdunimplemented(),
                                                 Bool::false_k => match ((teChunkSt(st))) {
                                                     Bool::true_k => match ((chunkScanAt(hend, s.clone()))) {
-                                                        Ck::ck(phzus9109, zuacczus9110, zuremzus9111, zutotalzus9112, zuflzus9113, zuatzus9114) => match ((u64eq(phzus9109, 9u64))) {
+                                                        Ck::ck(phzus20646, zuacczus20647, zuremzus20648, zutotalzus20649, zuflzus20650, zuatzus20651) => match ((u64eq(phzus20646, 9u64))) {
                                                             Bool::true_k => statuszdmalformed(),
-                                                            Bool::false_k => match ((u64eq(phzus9109, 8u64))) {
+                                                            Bool::false_k => match ((u64eq(phzus20646, 8u64))) {
                                                                 Bool::true_k => statuszdok(),
-                                                                Bool::false_k => match ((u64lt(16384u64, match ((match ((shzus14525)) {
+                                                                Bool::false_k => match ((u64lt(16384u64, match ((match ((shzus26067)) {
                                                                     Bool::true_k => true_k(),
-                                                                    Bool::false_k => shzus14530,
+                                                                    Bool::false_k => shzus26072,
                                                                 })) {
-                                                                    Bool::true_k => (s.as_bytes().len() as u64).wrapping_sub(match ((shzus14525)) {
+                                                                    Bool::true_k => (s.as_bytes().len() as u64).wrapping_sub(match ((shzus26067)) {
                                                                         Bool::true_k => hend,
-                                                                        Bool::false_k => shzus14531,
+                                                                        Bool::false_k => shzus26073,
                                                                     }),
                                                                     Bool::false_k => 0u64,
                                                                 }))) {
@@ -3343,17 +3991,17 @@ pub fn statusOfAt(hend: u64, st: HSt, s: muro__slice) -> Status {
                                                         },
                                                     },
                                                     Bool::false_k => {
-                                                        let shzus14534 = contentLengthSt(st);
-                                                        let shzus14533 = and(sawCLSt(st), u64lt((s.as_bytes().len() as u64), match ((shzus14525)) {
+                                                        let shzus26076 = contentLengthSt(st);
+                                                        let shzus26075 = and(sawCLSt(st), u64lt((s.as_bytes().len() as u64), match ((shzus26067)) {
                                                             Bool::true_k => hend,
-                                                            Bool::false_k => shzus14531,
-                                                        }.wrapping_add(shzus14534)));
-                                                        match ((and(match ((shzus14525)) {
+                                                            Bool::false_k => shzus26073,
+                                                        }.wrapping_add(shzus26076)));
+                                                        match ((and(match ((shzus26067)) {
                                                             Bool::true_k => true_k(),
-                                                            Bool::false_k => shzus14530,
-                                                        }, and(shzus14533, gt16384(shzus14534))))) {
+                                                            Bool::false_k => shzus26072,
+                                                        }, and(shzus26075, gt16384(shzus26076))))) {
                                                             Bool::true_k => statuszdok(),
-                                                            Bool::false_k => match ((shzus14533)) {
+                                                            Bool::false_k => match ((shzus26075)) {
                                                                 Bool::true_k => statuszdneedzdmore(),
                                                                 Bool::false_k => statuszdok(),
                                                             },
@@ -3437,9 +4085,9 @@ pub fn bodyShortFacts(hend: u64, sawCL_2: u64, cl: u64, s: muro__slice) -> Bool 
 }
 
 pub fn streamLenFacts(hend: u64, sawCL_2: u64, cl: u64, s: muro__slice) -> Bool {
-    let shzus11203 = muro__ref_endKnown(hend, &s);
+    let shzus21985 = muro__ref_endKnown(hend, &s);
     and(
-        match (shzus11203) {
+        match (shzus21985) {
             Bool::true_k => true_k(),
             Bool::false_k => not(u64eq(
                 muro__ref_pickEnd(
@@ -3459,7 +4107,7 @@ pub fn streamLenFacts(hend: u64, sawCL_2: u64, cl: u64, s: muro__slice) -> Bool 
                 u64eq(sawCL_2, 1u64),
                 u64lt(
                     (s.as_bytes().len() as u64),
-                    match (shzus11203) {
+                    match (shzus21985) {
                         Bool::true_k => hend,
                         Bool::false_k => muro__ref_pickEnd(
                             &s,
@@ -3480,8 +4128,8 @@ pub fn streamLenFacts(hend: u64, sawCL_2: u64, cl: u64, s: muro__slice) -> Bool 
 }
 
 pub fn bodyLenFacts(hend: u64, sawCL_2: u64, cl: u64, s: muro__slice) -> u64 {
-    let shzus11201 = muro__ref_endKnown(hend, &s);
-    match (match (shzus11201) {
+    let shzus21983 = muro__ref_endKnown(hend, &s);
+    match (match (shzus21983) {
         Bool::true_k => true_k(),
         Bool::false_k => not(u64eq(
             muro__ref_pickEnd(
@@ -3497,14 +4145,14 @@ pub fn bodyLenFacts(hend: u64, sawCL_2: u64, cl: u64, s: muro__slice) -> u64 {
         )),
     }) {
         Bool::true_k => {
-            let shzus11202 = u64eq(sawCL_2, 1u64);
+            let shzus21984 = u64eq(sawCL_2, 1u64);
             match (and(
-                shzus11202,
+                shzus21984,
                 not(and(
-                    shzus11202,
+                    shzus21984,
                     u64lt(
                         (s.as_bytes().len() as u64),
-                        match (shzus11201) {
+                        match (shzus21983) {
                             Bool::true_k => hend,
                             Bool::false_k => muro__ref_pickEnd(
                                 &s,
@@ -3549,13 +4197,13 @@ pub fn framedEndHs(hend: u64, te: u64, sawCL_2: u64, cl: u64, s: muro__slice) ->
             },
         },
         Bool::false_k => {
-            let shzus11234 = u64eq(sawCL_2, 1u64);
-            let shzus11233 = muro__ref_endKnown(hend, &s);
-            let shzus11232 = and(
-                shzus11234,
+            let shzus22016 = u64eq(sawCL_2, 1u64);
+            let shzus22015 = muro__ref_endKnown(hend, &s);
+            let shzus22014 = and(
+                shzus22016,
                 u64lt(
                     (s.as_bytes().len() as u64),
-                    match (shzus11233) {
+                    match (shzus22015) {
                         Bool::true_k => hend,
                         Bool::false_k => muro__ref_pickEnd(
                             &s,
@@ -3571,7 +4219,7 @@ pub fn framedEndHs(hend: u64, te: u64, sawCL_2: u64, cl: u64, s: muro__slice) ->
                 ),
             );
             match (and(
-                match (shzus11233) {
+                match (shzus22015) {
                     Bool::true_k => true_k(),
                     Bool::false_k => not(u64eq(
                         muro__ref_pickEnd(
@@ -3586,10 +4234,10 @@ pub fn framedEndHs(hend: u64, te: u64, sawCL_2: u64, cl: u64, s: muro__slice) ->
                         (s.as_bytes().len() as u64).wrapping_add(1u64),
                     )),
                 },
-                and(shzus11232, gt16384(cl)),
+                and(shzus22014, gt16384(cl)),
             )) {
                 Bool::true_k => (s.as_bytes().len() as u64),
-                Bool::false_k => match (match (shzus11233) {
+                Bool::false_k => match (match (shzus22015) {
                     Bool::true_k => true_k(),
                     Bool::false_k => not(u64eq(
                         muro__ref_pickEnd(
@@ -3604,7 +4252,7 @@ pub fn framedEndHs(hend: u64, te: u64, sawCL_2: u64, cl: u64, s: muro__slice) ->
                         (s.as_bytes().len() as u64).wrapping_add(1u64),
                     )),
                 }) {
-                    Bool::true_k => match (shzus11233) {
+                    Bool::true_k => match (shzus22015) {
                         Bool::true_k => hend,
                         Bool::false_k => muro__ref_pickEnd(
                             &s,
@@ -3619,7 +4267,7 @@ pub fn framedEndHs(hend: u64, te: u64, sawCL_2: u64, cl: u64, s: muro__slice) ->
                     Bool::false_k => (s.as_bytes().len() as u64).wrapping_add(1u64),
                 }
                 .wrapping_add(
-                    match (match (shzus11233) {
+                    match (match (shzus22015) {
                         Bool::true_k => true_k(),
                         Bool::false_k => not(u64eq(
                             muro__ref_pickEnd(
@@ -3634,7 +4282,7 @@ pub fn framedEndHs(hend: u64, te: u64, sawCL_2: u64, cl: u64, s: muro__slice) ->
                             (s.as_bytes().len() as u64).wrapping_add(1u64),
                         )),
                     }) {
-                        Bool::true_k => match (and(shzus11234, not(shzus11232))) {
+                        Bool::true_k => match (and(shzus22016, not(shzus22014))) {
                             Bool::true_k => cl,
                             Bool::false_k => 0u64,
                         },
@@ -3658,7 +4306,7 @@ pub fn framedEndAt(hend: u64, te: u64, sawCL_2: u64, cl: u64, s: muro__slice) ->
 }
 
 pub fn chunkScan(s: muro__slice) -> Ck {
-    let shzus11213 = muro__ref_pickEnd(
+    let shzus21995 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -3669,23 +4317,23 @@ pub fn chunkScan(s: muro__slice) -> Ck {
     );
     let mut muro__s = ckStart();
     let mut muro__s_2 = match (not(u64eq(
-        shzus11213,
+        shzus21995,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ))) {
         Bool::true_k => muro__slice_sub(
             s.clone(),
-            shzus11213,
-            (s.as_bytes().len() as u64).wrapping_sub(shzus11213),
+            shzus21995,
+            (s.as_bytes().len() as u64).wrapping_sub(shzus21995),
         ),
         Bool::false_k => muro__slice_empty(),
     };
     while let ::std::option::Option::Some(muro__s_3) = muro__slice_pop(&mut muro__s_2) {
-        muro__s = muro__step_17(muro__s_3, &muro__s_2, muro__s);
+        muro__s = muro__step_18(muro__s_3, &muro__s_2, muro__s);
     }
     muro__s
 }
 
-fn muro__step_17(b: u8, zur: &muro__slice, st: Ck) -> Ck {
+fn muro__step_18(b: u8, zur: &muro__slice, st: Ck) -> Ck {
     ckByte(st, b)
 }
 
@@ -3696,7 +4344,7 @@ pub fn chunkStatus(s: muro__slice) -> Status {
             Bool::false_k => match (u64eq(ph, 8u64)) {
                 Bool::true_k => statuszdok(),
                 Bool::false_k => {
-                    let shzus11188 = muro__ref_pickEnd(
+                    let shzus21970 = muro__ref_pickEnd(
                         &s,
                         takeEnd(
                             crlfFold(s.clone()),
@@ -3708,10 +4356,10 @@ pub fn chunkStatus(s: muro__slice) -> Status {
                     match (u64lt(
                         16384u64,
                         match (not(u64eq(
-                            shzus11188,
+                            shzus21970,
                             (s.as_bytes().len() as u64).wrapping_add(1u64),
                         ))) {
-                            Bool::true_k => (s.as_bytes().len() as u64).wrapping_sub(shzus11188),
+                            Bool::true_k => (s.as_bytes().len() as u64).wrapping_sub(shzus21970),
                             Bool::false_k => 0u64,
                         },
                     )) {
@@ -3728,7 +4376,7 @@ pub fn statusOfSt(st: HSt, s: muro__slice) -> Status {
     match (has(scanFl(st), 8192u64)) {
         Bool::true_k => statuszdmalformed(),
         Bool::false_k => {
-            let shzus14517 = muro__ref_pickEnd(
+            let shzus26059 = muro__ref_pickEnd(
                 &s,
                 takeEnd(
                     crlfFold(s.clone()),
@@ -3737,33 +4385,33 @@ pub fn statusOfSt(st: HSt, s: muro__slice) -> Status {
                 ),
                 (s.as_bytes().len() as u64).wrapping_add(1u64),
             );
-            let shzus14516 = not(u64eq(
-                shzus14517,
+            let shzus26058 = not(u64eq(
+                shzus26059,
                 (s.as_bytes().len() as u64).wrapping_add(1u64),
             ));
-            match (shzus14516) {
-                Bool::true_k => match (gt16384(shzus14517)) {
+            match (shzus26058) {
+                Bool::true_k => match (gt16384(shzus26059)) {
                     Bool::true_k => statuszdmalformed(),
                     Bool::false_k => {
-                        let shzus14521 = targetView(s.clone());
-                        let shzus14520 = methodView(s.clone());
-                        let shzus14519 = lineOf(s.clone());
+                        let shzus26063 = targetView(s.clone());
+                        let shzus26062 = methodView(s.clone());
+                        let shzus26061 = lineOf(s.clone());
                         let muro__lit: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 48];
-                        let shzus14518 = muro__ref_spanEq(
-                            &(muro__slice_after(muro__slice_after(shzus14519.clone(), 32u8), 32u8)),
+                        let shzus26060 = muro__ref_spanEq(
+                            &(muro__slice_after(muro__slice_after(shzus26061.clone(), 32u8), 32u8)),
                             &(muro__slice_static(muro__lit)),
                         );
                         let muro__lit_7: &'static [u8] = &[72, 84, 84, 80, 47, 49, 46, 49];
                         match (and(
-                            not(muro__ref_isEmpty(&shzus14521)),
+                            not(muro__ref_isEmpty(&shzus26063)),
                             and(
                                 not(or(
                                     u64eq(
-                                        (shzus14520.as_bytes().len() as u64),
+                                        (shzus26062.as_bytes().len() as u64),
                                         (muro__bytes_until(s.as_bytes(), 10u8).len() as u64),
                                     ),
                                     u64eq(
-                                        (shzus14521.as_bytes().len() as u64),
+                                        (shzus26063.as_bytes().len() as u64),
                                         (muro__bytes_after(
                                             muro__bytes_until(s.as_bytes(), 10u8),
                                             32u8,
@@ -3774,23 +4422,23 @@ pub fn statusOfSt(st: HSt, s: muro__slice) -> Status {
                                 or(
                                     muro__ref_spanEq(
                                         &(muro__slice_after(
-                                            muro__slice_after(shzus14519.clone(), 32u8),
+                                            muro__slice_after(shzus26061.clone(), 32u8),
                                             32u8,
                                         )),
                                         &(muro__slice_static(muro__lit_7)),
                                     ),
-                                    shzus14518,
+                                    shzus26060,
                                 ),
                             ),
                         )) {
                             Bool::true_k => match (and(
                                 headersOkSt(st),
-                                match (shzus14516) {
+                                match (shzus26058) {
                                     Bool::true_k => not(has(
                                         hdFinish(hdScan(muro__slice_sub(
                                             s.clone(),
                                             0u64,
-                                            shzus14517,
+                                            shzus26059,
                                         ))),
                                         8u64,
                                     )),
@@ -3798,10 +4446,10 @@ pub fn statusOfSt(st: HSt, s: muro__slice) -> Status {
                                 },
                             )) {
                                 Bool::true_k => {
-                                    let shzus14522 = hostCountSt(st);
+                                    let shzus26064 = hostCountSt(st);
                                     match (or(
                                         u64eq(
-                                            match (u64eq(methFold(shzus14520.clone()), 2u64)) {
+                                            match (u64eq(methFold(shzus26062.clone()), 2u64)) {
                                                 Bool::true_k => 2u64,
                                                 Bool::false_k => {
                                                     let muro__lit_9: &'static [u8] = &[42];
@@ -3809,17 +4457,17 @@ pub fn statusOfSt(st: HSt, s: muro__slice) -> Status {
                                                         &[79, 80, 84, 73, 79, 78, 83];
                                                     match (and(
                                                         muro__ref_spanEq(
-                                                            &shzus14521,
+                                                            &shzus26063,
                                                             &(muro__slice_static(muro__lit_9)),
                                                         ),
                                                         not(muro__ref_spanEq(
-                                                            &shzus14520,
+                                                            &shzus26062,
                                                             &(muro__slice_static(muro__lit_10)),
                                                         )),
                                                     )) {
                                                         Bool::true_k => 2u64,
                                                         Bool::false_k => {
-                                                            let szus11447 = shzus14520.clone();
+                                                            let szus22984 = shzus26062.clone();
                                                             let muro__lit_12: &'static [u8] =
                                                                 &[71, 69, 84];
                                                             let muro__lit_13: &'static [u8] =
@@ -3834,7 +4482,7 @@ pub fn statusOfSt(st: HSt, s: muro__slice) -> Status {
                                                                 &[79, 80, 84, 73, 79, 78, 83];
                                                             let muro__lit_18: &'static [u8] =
                                                                 &[80, 65, 84, 67, 72];
-                                                            match ((or(muro__ref_spanEq(&szus11447, &(muro__slice_static(muro__lit_12))), or(muro__ref_spanEq(&szus11447, &(muro__slice_static(muro__lit_13))), or(muro__ref_spanEq(&szus11447, &(muro__slice_static(muro__lit_14))), or(muro__ref_spanEq(&szus11447, &(muro__slice_static(muro__lit_15))), or(muro__ref_spanEq(&szus11447, &(muro__slice_static(muro__lit_16))), or(muro__ref_spanEq(&szus11447, &(muro__slice_static(muro__lit_17))), muro__ref_spanEq(&szus11447, &(muro__slice_static(muro__lit_18))))))))))) {
+                                                            match ((or(muro__ref_spanEq(&szus22984, &(muro__slice_static(muro__lit_12))), or(muro__ref_spanEq(&szus22984, &(muro__slice_static(muro__lit_13))), or(muro__ref_spanEq(&szus22984, &(muro__slice_static(muro__lit_14))), or(muro__ref_spanEq(&szus22984, &(muro__slice_static(muro__lit_15))), or(muro__ref_spanEq(&szus22984, &(muro__slice_static(muro__lit_16))), or(muro__ref_spanEq(&szus22984, &(muro__slice_static(muro__lit_17))), muro__ref_spanEq(&szus22984, &(muro__slice_static(muro__lit_18))))))))))) {
                                                         Bool::true_k => 0u64,
                                                         Bool::false_k => 1u64,
                                                     }
@@ -3846,9 +4494,9 @@ pub fn statusOfSt(st: HSt, s: muro__slice) -> Status {
                                         ),
                                         or(
                                             teBadSt(st),
-                                            match (shzus14518) {
-                                                Bool::true_k => u64eq(shzus14522, 2u64),
-                                                Bool::false_k => not(u64eq(shzus14522, 1u64)),
+                                            match (shzus26060) {
+                                                Bool::true_k => u64eq(shzus26064, 2u64),
+                                                Bool::false_k => not(u64eq(shzus26064, 1u64)),
                                             },
                                         ),
                                     )) {
@@ -3858,25 +4506,25 @@ pub fn statusOfSt(st: HSt, s: muro__slice) -> Status {
                                             Bool::false_k => match (teChunkSt(st)) {
                                                 Bool::true_k => match (chunkScan(s.clone())) {
                                                     Ck::ck(
-                                                        phzus11475,
-                                                        zuacczus11476,
-                                                        zuremzus11477,
-                                                        zutotalzus11478,
-                                                        zuflzus11479,
-                                                        zuatzus11480,
-                                                    ) => match (u64eq(phzus11475, 9u64)) {
+                                                        phzus23012,
+                                                        zuacczus23013,
+                                                        zuremzus23014,
+                                                        zutotalzus23015,
+                                                        zuflzus23016,
+                                                        zuatzus23017,
+                                                    ) => match (u64eq(phzus23012, 9u64)) {
                                                         Bool::true_k => statuszdmalformed(),
                                                         Bool::false_k => {
-                                                            match (u64eq(phzus11475, 8u64)) {
+                                                            match (u64eq(phzus23012, 8u64)) {
                                                                 Bool::true_k => statuszdok(),
                                                                 Bool::false_k => match (u64lt(
                                                                     16384u64,
-                                                                    match (shzus14516) {
+                                                                    match (shzus26058) {
                                                                         Bool::true_k => {
                                                                             (s.as_bytes().len()
                                                                                 as u64)
                                                                                 .wrapping_sub(
-                                                                                    shzus14517,
+                                                                                    shzus26059,
                                                                                 )
                                                                         }
                                                                         Bool::false_k => 0u64,
@@ -3892,20 +4540,20 @@ pub fn statusOfSt(st: HSt, s: muro__slice) -> Status {
                                                     },
                                                 },
                                                 Bool::false_k => {
-                                                    let shzus14524 = contentLengthSt(st);
-                                                    let shzus14523 = and(
+                                                    let shzus26066 = contentLengthSt(st);
+                                                    let shzus26065 = and(
                                                         sawCLSt(st),
                                                         u64lt(
                                                             (s.as_bytes().len() as u64),
-                                                            shzus14517.wrapping_add(shzus14524),
+                                                            shzus26059.wrapping_add(shzus26066),
                                                         ),
                                                     );
                                                     match (and(
-                                                        shzus14516,
-                                                        and(shzus14523, gt16384(shzus14524)),
+                                                        shzus26058,
+                                                        and(shzus26065, gt16384(shzus26066)),
                                                     )) {
                                                         Bool::true_k => statuszdok(),
-                                                        Bool::false_k => match (shzus14523) {
+                                                        Bool::false_k => match (shzus26065) {
                                                             Bool::true_k => statuszdneedzdmore(),
                                                             Bool::false_k => statuszdok(),
                                                         },
@@ -3960,9 +4608,9 @@ pub fn framedEndSt(st: HSt, s: muro__slice) -> u64 {
             },
         },
         Bool::false_k => {
-            let shzus11231 = sawCLSt(st);
-            let shzus11230 = contentLengthSt(st);
-            let shzus11229 = muro__ref_pickEnd(
+            let shzus22013 = sawCLSt(st);
+            let shzus22012 = contentLengthSt(st);
+            let shzus22011 = muro__ref_pickEnd(
                 &s,
                 takeEnd(
                     crlfFold(s.clone()),
@@ -3971,26 +4619,26 @@ pub fn framedEndSt(st: HSt, s: muro__slice) -> u64 {
                 ),
                 (s.as_bytes().len() as u64).wrapping_add(1u64),
             );
-            let shzus11228 = not(u64eq(
-                shzus11229,
+            let shzus22010 = not(u64eq(
+                shzus22011,
                 (s.as_bytes().len() as u64).wrapping_add(1u64),
             ));
-            let shzus11227 = and(
-                shzus11231,
+            let shzus22009 = and(
+                shzus22013,
                 u64lt(
                     (s.as_bytes().len() as u64),
-                    shzus11229.wrapping_add(shzus11230),
+                    shzus22011.wrapping_add(shzus22012),
                 ),
             );
-            match (and(shzus11228, and(shzus11227, gt16384(shzus11230)))) {
+            match (and(shzus22010, and(shzus22009, gt16384(shzus22012)))) {
                 Bool::true_k => (s.as_bytes().len() as u64),
-                Bool::false_k => match (shzus11228) {
-                    Bool::true_k => shzus11229,
+                Bool::false_k => match (shzus22010) {
+                    Bool::true_k => shzus22011,
                     Bool::false_k => (s.as_bytes().len() as u64).wrapping_add(1u64),
                 }
-                .wrapping_add(match (shzus11228) {
-                    Bool::true_k => match (and(shzus11231, not(shzus11227))) {
-                        Bool::true_k => shzus11230,
+                .wrapping_add(match (shzus22010) {
+                    Bool::true_k => match (and(shzus22013, not(shzus22009))) {
+                        Bool::true_k => shzus22012,
                         Bool::false_k => 0u64,
                     },
                     Bool::false_k => 0u64,
@@ -4005,8 +4653,8 @@ pub fn framedEnd(s: muro__slice) -> u64 {
 }
 
 pub fn streamTakeSt(st: HSt, s: muro__slice) -> u64 {
-    let shzus11226 = contentLengthSt(st);
-    let shzus11225 = muro__ref_pickEnd(
+    let shzus22008 = contentLengthSt(st);
+    let shzus22007 = muro__ref_pickEnd(
         &s,
         takeEnd(
             crlfFold(s.clone()),
@@ -4015,34 +4663,34 @@ pub fn streamTakeSt(st: HSt, s: muro__slice) -> u64 {
         ),
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     );
-    let shzus11224 = not(u64eq(
-        shzus11225,
+    let shzus22006 = not(u64eq(
+        shzus22007,
         (s.as_bytes().len() as u64).wrapping_add(1u64),
     ));
     match (and(
-        shzus11224,
+        shzus22006,
         and(
             and(
                 sawCLSt(st),
                 u64lt(
                     (s.as_bytes().len() as u64),
-                    shzus11225.wrapping_add(shzus11226),
+                    shzus22007.wrapping_add(shzus22008),
                 ),
             ),
-            gt16384(shzus11226),
+            gt16384(shzus22008),
         ),
     )) {
         Bool::true_k => 1u64,
-        Bool::false_k => match (and(shzus11224, teChunkSt(st))) {
+        Bool::false_k => match (and(shzus22006, teChunkSt(st))) {
             Bool::true_k => match (chunkScan(s.clone())) {
                 Ck::ck(ph, zuacc, zurem, zutotal, zufl, zuat) => {
                     match (or(u64eq(ph, 8u64), u64eq(ph, 9u64))) {
                         Bool::true_k => 0u64,
                         Bool::false_k => match (u64lt(
                             16384u64,
-                            match (shzus11224) {
+                            match (shzus22006) {
                                 Bool::true_k => {
-                                    (s.as_bytes().len() as u64).wrapping_sub(shzus11225)
+                                    (s.as_bytes().len() as u64).wrapping_sub(shzus22007)
                                 }
                                 Bool::false_k => 0u64,
                             },
@@ -4071,11 +4719,11 @@ pub fn trimAt(buf: muro__slice, at: u64, n: u64) -> u64 {
 }
 
 pub fn trimN(buf: muro__slice, at: u64, n: u64) -> u64 {
-    let shzus11177 = leadCount(muro__slice_sub(buf.clone(), at, n));
+    let shzus21959 = leadCount(muro__slice_sub(buf.clone(), at, n));
     trailEnd(muro__slice_sub(
         buf.clone(),
-        at.wrapping_add(shzus11177),
-        n.wrapping_sub(at.wrapping_add(shzus11177).wrapping_sub(at)),
+        at.wrapping_add(shzus21959),
+        n.wrapping_sub(at.wrapping_add(shzus21959).wrapping_sub(at)),
     ))
 }
 
@@ -4147,7 +4795,7 @@ pub fn applyHdr(
         hit,
     )) {
         Bool::true_k => {
-            let shzus11143 = valLenOf(ce, col);
+            let shzus21921 = valLenOf(ce, col);
             hd(
                 1u64,
                 n.wrapping_add(1u64),
@@ -4156,12 +4804,12 @@ pub fn applyHdr(
                 recordAt(
                     mode,
                     ls,
-                    trimAt(buf.clone(), col.wrapping_add(1u64), shzus11143),
+                    trimAt(buf.clone(), col.wrapping_add(1u64), shzus21921),
                 ),
                 recordN(
                     mode,
                     col.wrapping_sub(ls),
-                    trimN(buf.clone(), col.wrapping_add(1u64), shzus11143),
+                    trimN(buf.clone(), col.wrapping_add(1u64), shzus21921),
                 ),
                 1u64,
             )
@@ -4195,8 +4843,8 @@ pub fn onHdrLf(
     match (u64eq(ph, 0u64)) {
         Bool::true_k => hd(1u64, n, i.wrapping_add(1u64), 0u64, a0, a1, hit),
         Bool::false_k => {
-            let shzus11168 = muro__ref_contentEnd(&buf, i, ls);
-            match (u64eq(shzus11168, ls)) {
+            let shzus21950 = muro__ref_contentEnd(&buf, i, ls);
+            match (u64eq(shzus21950, ls)) {
                 Bool::true_k => hd(3u64, n, ls, col, a0, a1, hit),
                 Bool::false_k => match (u64eq(col, 0u64)) {
                     Bool::true_k => hd(1u64, n, i.wrapping_add(1u64), 0u64, a0, a1, hit),
@@ -4209,7 +4857,7 @@ pub fn onHdrLf(
                         n,
                         ls,
                         col,
-                        shzus11168,
+                        shzus21950,
                         a0,
                         a1,
                         hit,
@@ -4252,14 +4900,14 @@ pub fn headerWalk(buf: muro__slice, mode: u64, want: muro__slice, index: u64) ->
     let mut muro__s = hdBlank();
     let mut muro__s_1 = buf.clone();
     while let ::std::option::Option::Some(muro__s_2) = muro__slice_pop(&mut muro__s_1) {
-        muro__s = muro__step_18(
+        muro__s = muro__step_19(
             &muro__c, muro__c_5, &muro__c_6, muro__c_7, muro__s_2, &muro__s_1, muro__s,
         );
     }
     muro__s
 }
 
-fn muro__step_18(
+fn muro__step_19(
     buf: &muro__slice,
     mode: u64,
     want: &muro__slice,
@@ -4507,6 +5155,38 @@ pub fn ckTrOk() -> muro__slice {
         58, 32, 116, 13, 10, 84, 114, 97, 110, 115, 102, 101, 114, 45, 69, 110, 99, 111, 100, 105,
         110, 103, 58, 32, 99, 104, 117, 110, 107, 101, 100, 13, 10, 13, 10, 48, 13, 10, 88, 45, 65,
         58, 32, 98, 13, 10, 13, 10,
+    ];
+    muro__slice_static(muro__lit)
+}
+
+pub fn badTargetUtf() -> muro__slice {
+    let muro__lit: &'static [u8] = &[
+        71, 69, 84, 32, 47, 99, 97, 102, 195, 169, 32, 72, 84, 84, 80, 47, 49, 46, 49, 13, 10, 72,
+        111, 115, 116, 58, 32, 116, 13, 10, 13, 10,
+    ];
+    muro__slice_static(muro__lit)
+}
+
+pub fn badTargetOver() -> muro__slice {
+    let muro__lit: &'static [u8] = &[
+        71, 69, 84, 32, 47, 120, 47, 192, 175, 32, 72, 84, 84, 80, 47, 49, 46, 49, 13, 10, 72, 111,
+        115, 116, 58, 32, 116, 13, 10, 13, 10,
+    ];
+    muro__slice_static(muro__lit)
+}
+
+pub fn okTargetPct() -> muro__slice {
+    let muro__lit: &'static [u8] = &[
+        71, 69, 84, 32, 47, 99, 97, 102, 37, 67, 51, 37, 65, 57, 32, 72, 84, 84, 80, 47, 49, 46,
+        49, 13, 10, 72, 111, 115, 116, 58, 32, 116, 13, 10, 13, 10,
+    ];
+    muro__slice_static(muro__lit)
+}
+
+pub fn okTargetOverPct() -> muro__slice {
+    let muro__lit: &'static [u8] = &[
+        71, 69, 84, 32, 47, 120, 47, 46, 46, 37, 67, 48, 37, 65, 70, 101, 99, 104, 111, 32, 72, 84,
+        84, 80, 47, 49, 46, 49, 13, 10, 72, 111, 115, 116, 58, 32, 116, 13, 10, 13, 10,
     ];
     muro__slice_static(muro__lit)
 }

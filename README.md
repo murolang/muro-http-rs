@@ -11,7 +11,7 @@ host owns sockets, TLS, timers, and handler dispatch.
 ## Crate layout
 
 ```
-src/muro_rt.rs          shared runtime (muro__slice, muro__Nat, …)
+src/muro_rt.rs          shared runtime (muro__slice, muro__Nat as u64, …)
 src/protocol/*.rs       emitted books (do not edit)
 src/book.rs             thin reading of step.muro
 src/http1.rs            HTTP/1.1 host, driven by step.muro
@@ -29,16 +29,25 @@ scripts/bench.sh        h2load benchmark: HTTP/1.1, h2c, TLS HTTP/2
 The sixteen protocol books are `request`, `session`, `family`,
 `admit`, `conn`, `step`, `render`, `h2`, `hpack`, `h2sem`, `body`,
 `route`, `decide`, and the WebSocket books `ws/utf8`, `ws/frame`, and
-`ws/upgrade`. They are emitted with Muro `0.25.5` or later:
+`ws/upgrade`. They are emitted with Muro `0.26.7` or later:
 
 ```
 muro emit book.muro --backend rust --runtime-module crate::muro_rt --fuel 5000000
 ```
 
 `--emit-runtime` is used once, for `src/muro_rt.rs`, so every book
-shares the same `muro__slice` type. `scripts/emit.sh` does this for
-all sixteen books. It looks for the compiler in `$MURO_SRC` and the
-books in `$MURO_HTTP` (both default to checkouts under `$HOME/Research`).
+shares the same `muro__slice` type and the same `muro__Nat` (`u64`).
+`scripts/emit.sh` does this for all sixteen books. It looks for the
+compiler in `$MURO_SRC` and the books in `$MURO_HTTP` (both default to
+checkouts under `$HOME/Research`).
+
+Regenerating: pass plain integers for `Nat`. `muro__Nat` is a type
+alias for `u64`, so `Debug` prints a plain number, not `muro__Nat(N)`.
+`muro__zero` is `0`, `muro__suc` adds one and panics with `muro Nat
+overflow` past 2^64-1, and `muro__from_u64` / `muro__to_u64` are the
+identity. Drop Peano adapters (`zero`, `suc`, `NatNode`). Regenerate
+`src/muro_rt.rs` and every book together. A book emitted by Muro
+0.25.5 does not compile against this runtime.
 
 ## Run the hello server
 

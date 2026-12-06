@@ -7,6 +7,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Emitter of the committed src/protocol books and src/muro_rt.rs.
+  # CI tests those sources. It does not install the compiler.
+  MURO_VERSION: "0.26.7"
 
 jobs:
   rust:
@@ -18,6 +21,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Check Muro pin
+        run: scripts/check-muro-pin.sh
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --all-targets

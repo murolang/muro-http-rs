@@ -6138,34 +6138,29 @@ pub fn intOctetN(v: muro__Nat, n: muro__Nat, i: muro__Nat) -> muro__Nat {
 }
 
 pub fn intBytesFrom(v: u64, n: u64, i: u64, k: muro__Nat) -> muro__slice {
-    match ((*((k).0)).clone()) {
-        muro__NatNode::muro__tag_zero => muro__slice_empty(),
-        muro__NatNode::muro__tag_suc(j) => match (i < intLen(v, n)) {
+    if k == 0 {
+        muro__slice_empty()
+    } else {
+        let j: muro__Nat = k - 1;
+        match (i < intLen(v, n)) {
             true => muro__bytes_cat(
                 octetBytes(intOctet(v, n, 0u64, i)),
                 intBytesFrom(v, n, i.wrapping_add(1u64), j),
             ),
             false => muro__slice_empty(),
-        },
+        }
     }
 }
 
 pub fn intBytes(v: muro__Nat, n: muro__Nat) -> muro__slice {
-    intBytesFrom(
-        muro__to_u64(&v),
-        muro__to_u64(&n),
-        0u64,
-        muro__suc(muro__suc(muro__suc(muro__suc(muro__suc(muro__suc(
-            muro__suc(muro__suc(muro__suc(muro__suc(muro__suc(muro__zero()))))),
-        )))))),
-    )
+    intBytesFrom(muro__to_u64(&v), muro__to_u64(&n), 0u64, 11u64)
 }
 
 pub fn intRoundTrip(v: muro__Nat, n: muro__Nat) -> Bool {
-    let shzus9324 = intBytes(v.clone(), n.clone());
+    let shzus9324 = intBytes(v, n);
     boolOf(intResIs(
-        decodeInt(shzus9324.clone(), 0u64, muro__to_u64(&n.clone())),
-        muro__to_u64(&v.clone()),
+        decodeInt(shzus9324.clone(), 0u64, muro__to_u64(&n)),
+        muro__to_u64(&v),
         (shzus9324.as_bytes().len() as u64),
     ))
 }
@@ -6279,33 +6274,15 @@ pub fn ringSlotN(top: muro__Nat, k: muro__Nat, slots: muro__Nat) -> muro__Nat {
 }
 
 pub fn max(m: muro__Nat, n: muro__Nat) -> muro__Nat {
-    match ((*((m).0)).clone()) {
-        muro__NatNode::muro__tag_zero => n,
-        muro__NatNode::muro__tag_suc(p) => match ((*((n).0)).clone()) {
-            muro__NatNode::muro__tag_zero => muro__suc(p),
-            muro__NatNode::muro__tag_suc(q) => muro__suc(max(p, q)),
-        },
-    }
+    if m > n { m } else { n }
 }
 
 pub fn min(m: muro__Nat, n: muro__Nat) -> muro__Nat {
-    match ((*((m).0)).clone()) {
-        muro__NatNode::muro__tag_zero => muro__zero(),
-        muro__NatNode::muro__tag_suc(p) => match ((*((n).0)).clone()) {
-            muro__NatNode::muro__tag_zero => muro__zero(),
-            muro__NatNode::muro__tag_suc(q) => muro__suc(min(p, q)),
-        },
-    }
+    if m < n { m } else { n }
 }
 
 pub fn minus(m: muro__Nat, n: muro__Nat) -> muro__Nat {
-    match ((*((n).0)).clone()) {
-        muro__NatNode::muro__tag_zero => m,
-        muro__NatNode::muro__tag_suc(q) => match ((*((m).0)).clone()) {
-            muro__NatNode::muro__tag_zero => muro__zero(),
-            muro__NatNode::muro__tag_suc(p) => minus(p, q),
-        },
-    }
+    if m > n { m - n } else { 0 }
 }
 
 pub fn not(b: Bool) -> Bool {
