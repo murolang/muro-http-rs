@@ -4,8 +4,10 @@
 
 mod common;
 
-use std::io::{ErrorKind, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream as StdTcp;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use common::{spawn_server, spawn_server_cfg};
@@ -13,16 +15,17 @@ use muro_http::{Config, Request, Response};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-fn answer(mut req: Request) -> Response {
-    let path = std::mem::take(&mut req.path);
-    let body = std::mem::take(&mut req.body);
-    if path == "/err" {
+fn answer(req: Request) -> Response {
+    if req.path == "/err" {
         return Response::text(500, "err\n");
     }
-    let mut msg = format!("{} {}", req.method, path);
-    if !body.is_empty() {
+    if req.path == "/pad" {
+        return Response::new(200, vec![b'x'; 16 * 1024]);
+    }
+    let mut msg = format!("{} {}", req.method, req.path);
+    if !req.body.is_empty() {
         msg.push(' ');
-        msg.push_str(&String::from_utf8_lossy(&body));
+        msg.push_str(&String::from_utf8_lossy(&req.body));
     }
     msg.push('\n');
     Response::text(200, msg)
@@ -256,19 +259,50 @@ fn vm_rss_kb() -> u64 {
 }
 
 #[tokio::test]
+async fn identical_short_pipeline_is_answered_in_order() {
+    // Frames are under the 2048-byte replay cache, so a burst of
+    // identical GETs exercises Drive::Again with typestate kept in
+    // sync for frame_end.
+    let (addr, _h) = spawn_server(answer, true).await;
+    let one = b"GET /a HTTP/1.1\r\nHost: t\r\n\r\n";
+    let n = 32usize;
+    let mut req = Vec::with_capacity(one.len() * n);
+    for _ in 0..n {
+        req.extend_from_slice(one);
+    }
+    req.extend_from_slice(b"GET /a HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n");
+    let raw = read_all(addr, &req, b"").await;
+    let resps = parse_responses(&raw, &[]);
+    assert_eq!(resps.len(), n + 1, "{}", String::from_utf8_lossy(&raw));
+    for (i, r) in resps.iter().enumerate() {
+        assert_eq!(r.status, 200, "response {i}");
+        assert_eq!(r.body, b"GET /a\n", "response {i}");
+    }
+}
+
+#[tokio::test]
 async fn slow_reader_does_not_buffer_without_bound() {
     // Idle is far longer than this loop, so a close is not an idle
-    // timeout. The host does not close a valid pipeline because the
-    // client is slow to read; backpressure shows up as a blocked write.
-    // A blocked write must resume the same request; starting a new one
-    // would splice two frames and the book would correctly return 400.
+    // timeout. A blocked write resumes the same request; starting a
+    // new one would splice two frames and the book would return 400.
+    // The 16 KiB /pad body is large enough that a client which does
+    // not read must eventually see WouldBlock.
     let cfg = Config {
         port: 0,
         http2: true,
         idle_ms: 60_000,
         ..Config::default()
     };
-    let (addr, _h) = spawn_server_cfg(answer, cfg).await;
+    let served = Arc::new(AtomicU64::new(0));
+    let served_h = Arc::clone(&served);
+    let (addr, _h) = spawn_server_cfg(
+        move |req| {
+            served_h.fetch_add(1, Ordering::SeqCst);
+            answer(req)
+        },
+        cfg,
+    )
+    .await;
     let mut req = b"GET /pad HTTP/1.1\r\nHost: t\r\nX-Pad: ".to_vec();
     req.extend(std::iter::repeat_n(b'a', 4096));
     req.extend_from_slice(b"\r\n\r\n");
@@ -281,6 +315,7 @@ async fn slow_reader_does_not_buffer_without_bound() {
     let mut offset = 0usize;
     let start = std::time::Instant::now();
     let write_limit = Duration::from_secs(5);
+    const MIN_WRITTEN: usize = 16;
     while written < 20_000 && stalls < 40 && start.elapsed() < write_limit {
         let mut blocked = false;
         while offset < req.len() {
@@ -309,13 +344,53 @@ async fn slow_reader_does_not_buffer_without_bound() {
             }
         }
     }
+    assert!(
+        written >= MIN_WRITTEN,
+        "too few complete writes to prove a bound: wrote {written}, stalls {stalls}"
+    );
+    assert!(
+        stalls > 0,
+        "client never saw backpressure: wrote {written} with no WouldBlock"
+    );
+    let served_blocked = served.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let served_after = served.load(Ordering::SeqCst);
+    assert_eq!(
+        served_after, served_blocked,
+        "server kept reading while flush was blocked: served {served_blocked} then {served_after}"
+    );
     let after = vm_rss_kb();
     let growth = after.saturating_sub(before);
-    // The kernel may accept every request while the process only keeps
-    // one read chunk. Holding all of them would add tens of megabytes.
-    // This bound is required whether the client stalled or finished.
     assert!(
         growth < 48 * 1024,
         "buffered the pipeline: wrote {written}, VmRSS +{growth} KiB"
     );
+
+    sock.set_nonblocking(false).expect("blocking");
+    sock.set_read_timeout(Some(Duration::from_secs(3)))
+        .expect("read timeout");
+    let mut raw = Vec::new();
+    let mut buf = [0u8; 32 * 1024];
+    loop {
+        match sock.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => raw.extend_from_slice(&buf[..n]),
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => break,
+            Err(e) => panic!("read: {e}"),
+        }
+    }
+    let resps = parse_responses(&raw, &vec![false; written]);
+    assert_eq!(
+        resps.len(),
+        written,
+        "expected {written} responses, got {}: {}",
+        resps.len(),
+        String::from_utf8_lossy(&raw[..raw.len().min(200)])
+    );
+    for (i, r) in resps.iter().enumerate() {
+        assert_eq!(r.status, 200, "response {i} was {}, not 200", r.status);
+        assert_ne!(r.status, 400, "response {i} was 400 (spliced frame)");
+        assert_eq!(r.body.len(), 16 * 1024, "response {i} body length");
+        assert!(r.body.iter().all(|b| *b == b'x'), "response {i} body");
+    }
 }
