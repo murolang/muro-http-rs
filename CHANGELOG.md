@@ -3,6 +3,20 @@
 Versions below 1.0 follow the pre-1.0 convention: a patch release is
 additive, a minor release may break.
 
+## 0.2.1
+
+Callers change nothing. This is additive.
+
+- Faster HTTP/1.1 keep-alive and pipelining. Responses in a burst are
+  written together. The connection keeps one buffer and a cursor, and
+  the book still frames each request. Request and response buffers are
+  pooled, and the Date header is reused for the current second.
+- `Response::bytes` builds a body from a slice without a fresh
+  allocation on a pooled worker.
+- Tests cover a mixed pipelined burst, a mid-burst error close, a
+  split two-request prefix, a response larger than the write bound,
+  and a slow reader.
+
 ## 0.2.0
 
 **Breaking:** `muro_rt` is a public module, and `muro__slice_eq`,
