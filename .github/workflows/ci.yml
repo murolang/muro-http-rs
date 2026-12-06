@@ -7,6 +7,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Emitter of the committed src/protocol books and src/muro_rt.rs.
+  # CI tests those sources. It does not install the compiler.
+  MURO_VERSION: "0.26.7"
 
 jobs:
   rust:
