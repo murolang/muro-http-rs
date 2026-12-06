@@ -3,6 +3,32 @@
 Versions below 1.0 follow the pre-1.0 convention: a patch release is
 additive, a minor release may break.
 
+## 0.3.2
+
+Callers change nothing.
+
+- After GOAWAY, response bodies on closed streams return to the
+  per-worker pool. GOAWAY framing and stream refusal are unchanged.
+- The HTTP/1 preface sniffer skips one leading empty line before it
+  chooses a protocol (RFC 9112 section 2.2). A connection preface is
+  still HTTP/2.
+- One HTTP/2 header block at the initial max frame size is not
+  rejected for field count. Larger blocks still stop at the connection
+  header cap. A block that does not decode is still a compression
+  error.
+- `tests/conformance_vectors.rs` sends the corpus in
+  `tests/data/conformance-vectors.jsonl` to one worker. Skipped rows:
+  no request bytes, text that is not a wire request, HTTP/3,
+  permessage-deflate, extensible priorities, extended CONNECT, the
+  h2c upgrade, TLS handshakes, server-to-client WebSocket frames,
+  schematic templates, frames that need prior stream state, response
+  samples, client-role checks, and rows that hold more than one case.
+  The suite does not require behavior the books do not implement:
+  `:authority` is optional on an ordinary request, Host is not
+  compared with `:authority`, and a client setting does not raise
+  this server's 16384 octet receive limit or shrink its receive
+  window.
+
 ## 0.3.1
 
 Callers change nothing. This is additive on 0.3.0.
