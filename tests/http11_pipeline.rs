@@ -8,8 +8,8 @@ use std::io::{ErrorKind, Write};
 use std::net::TcpStream as StdTcp;
 use std::time::Duration;
 
-use common::spawn_server;
-use muro_http::{Request, Response};
+use common::{spawn_server, spawn_server_cfg};
+use muro_http::{Config, Request, Response};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -257,7 +257,18 @@ fn vm_rss_kb() -> u64 {
 
 #[tokio::test]
 async fn slow_reader_does_not_buffer_without_bound() {
-    let (addr, _h) = spawn_server(answer, true).await;
+    // Idle is far longer than this loop, so a close is not an idle
+    // timeout. The host does not close a valid pipeline because the
+    // client is slow to read; backpressure shows up as a blocked write.
+    // A blocked write must resume the same request; starting a new one
+    // would splice two frames and the book would correctly return 400.
+    let cfg = Config {
+        port: 0,
+        http2: true,
+        idle_ms: 60_000,
+        ..Config::default()
+    };
+    let (addr, _h) = spawn_server_cfg(answer, cfg).await;
     let mut req = b"GET /pad HTTP/1.1\r\nHost: t\r\nX-Pad: ".to_vec();
     req.extend(std::iter::repeat_n(b'a', 4096));
     req.extend_from_slice(b"\r\n\r\n");
@@ -267,35 +278,23 @@ async fn slow_reader_does_not_buffer_without_bound() {
     sock.set_nodelay(true).expect("nodelay");
     let mut written = 0usize;
     let mut stalls = 0u32;
-    let mut stopped = false;
-    while written < 20_000 && stalls < 40 && !stopped {
-        let mut rest = req.as_slice();
+    let mut offset = 0usize;
+    let start = std::time::Instant::now();
+    let write_limit = Duration::from_secs(5);
+    while written < 20_000 && stalls < 40 && start.elapsed() < write_limit {
         let mut blocked = false;
-        while !rest.is_empty() {
-            match sock.write(rest) {
+        while offset < req.len() {
+            match sock.write(&req[offset..]) {
                 Ok(0) => {
-                    // The server stopped; that bounds the buffer.
-                    stopped = true;
-                    break;
+                    panic!("server closed while the client was still writing (wrote {written})")
                 }
-                Ok(n) => rest = &rest[n..],
+                Ok(n) => offset += n,
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
                     blocked = true;
                     break;
                 }
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        ErrorKind::BrokenPipe
-                            | ErrorKind::ConnectionReset
-                            | ErrorKind::UnexpectedEof
-                    ) =>
-                {
-                    stopped = true;
-                    break;
-                }
-                Err(e) => panic!("write: {e}"),
+                Err(e) => panic!("write: {e} (wrote {written})"),
             }
         }
         if blocked {
@@ -303,6 +302,7 @@ async fn slow_reader_does_not_buffer_without_bound() {
             tokio::time::sleep(Duration::from_millis(10)).await;
         } else {
             written += 1;
+            offset = 0;
             stalls = 0;
             if written.is_multiple_of(8) {
                 tokio::task::yield_now().await;
@@ -313,8 +313,9 @@ async fn slow_reader_does_not_buffer_without_bound() {
     let growth = after.saturating_sub(before);
     // The kernel may accept every request while the process only keeps
     // one read chunk. Holding all of them would add tens of megabytes.
+    // This bound is required whether the client stalled or finished.
     assert!(
-        written < 20_000 || growth < 48 * 1024,
+        growth < 48 * 1024,
         "buffered the pipeline: wrote {written}, VmRSS +{growth} KiB"
     );
 }
