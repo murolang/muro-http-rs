@@ -209,6 +209,9 @@ impl<H: Handler> Connection<H> {
         if !self.goaway {
             self.goaway_code(0);
         }
+        // The peer is gone, so no further DATA will be written. Return
+        // any response bodies still held by closed or abandoned streams.
+        self.release_done();
     }
 
     pub fn idle(&mut self) {
@@ -227,6 +230,7 @@ impl<H: Handler> Connection<H> {
         }
         if self.inp.len().saturating_add(p.len()) > IN_MAX {
             self.goaway_code(err_word(ErrCode::enhanceYourCalm));
+            self.release_done();
             return Err(());
         }
         self.inp.extend_from_slice(p);
@@ -240,6 +244,11 @@ impl<H: Handler> Connection<H> {
         }
         if !self.goaway {
             self.pump();
+        } else {
+            // `pump` is what normally returns closed-stream bodies to the
+            // pool. A connection error skips it so GOAWAY framing stays
+            // as queued; recycle those buffers anyway.
+            self.release_done();
         }
         if self.goaway { Err(()) } else { rc }
     }
@@ -1105,24 +1114,37 @@ impl<H: Handler> Connection<H> {
                 }
             }
         }
-        if !self.goaway {
-            self.release_done();
-        }
+        self.release_done();
     }
 
+    /// Return response bodies for streams that are finished, and, once
+    /// GOAWAY is set, for every stream whose body will not be written.
+    ///
+    /// `send_one` refuses to emit further frames after GOAWAY, so a body
+    /// left on the stream would be dropped with the connection and the
+    /// buffer pool would lose that slot. Recycling here does not queue
+    /// frames and does not change which streams are refused.
     fn release_done(&mut self) {
-        if self.expect != 0 {
+        // Mid header-block, a healthy connection still owns the stream.
+        // After GOAWAY nothing more will be parsed, so recycle anyway.
+        if self.expect != 0 && !self.goaway {
             return;
         }
         for s in &mut self.streams {
-            if s.used
-                && s.st == StreamState::ssClosed
-                && !s.resp_ready
-                && !s.block_drop
-                && s.hdr.is_empty()
-            {
-                recycle_body(std::mem::take(&mut s.resp_body));
-                s.resp_body_off = 0;
+            if !s.used {
+                continue;
+            }
+            let finished =
+                s.st == StreamState::ssClosed && !s.resp_ready && !s.block_drop && s.hdr.is_empty();
+            if !(finished || self.goaway) {
+                continue;
+            }
+            recycle_body(std::mem::take(&mut s.resp_body));
+            s.resp_body_off = 0;
+            if self.goaway {
+                s.resp_ready = false;
+            }
+            if finished {
                 s.used = false;
             }
         }
