@@ -5,6 +5,9 @@ edition = "2024"
 license = "MIT"
 description = "A Muro HTTP/1.1 and HTTP/2 library and server host, emitted to safe Rust."
 readme = "README.md"
+homepage = "https://muro-lang.dev"
+repository = "https://github.com/murolang/muro-http-rs"
+documentation = "https://docs.rs/muro-http"
 keywords = ["http", "http2", "muro"]
 categories = ["network-programming", "web-programming::http-server"]
 

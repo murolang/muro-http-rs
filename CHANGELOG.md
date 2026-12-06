@@ -16,6 +16,8 @@ Callers change nothing.
   rejected for field count. Larger blocks still stop at the connection
   header cap. A block that does not decode is still a compression
   error.
+- The crate manifest now sets `documentation`, `homepage`, and
+  `repository`.
 - `tests/conformance_vectors.rs` sends the corpus in
   `tests/data/conformance-vectors.jsonl` to one worker. Skipped rows:
   no request bytes, text that is not a wire request, HTTP/3,
