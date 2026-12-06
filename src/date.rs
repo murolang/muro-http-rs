@@ -16,6 +16,13 @@ thread_local! {
 
 /// 29-byte IMF-fixdate such as `Sun, 06 Nov 1994 08:49:37 GMT`.
 pub fn imf_fixdate() -> String {
+    with_imf_fixdate(ToOwned::to_owned)
+}
+
+/// Borrow the cached IMF-fixdate for this thread's current second.
+///
+/// `f` must not call [`imf_fixdate`] or [`with_imf_fixdate`].
+pub fn with_imf_fixdate<R>(f: impl FnOnce(&str) -> R) -> R {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -25,7 +32,7 @@ pub fn imf_fixdate() -> String {
             *second = now;
             *text = format_imf(now);
         }
-        text.clone()
+        f(text.as_str())
     })
 }
 

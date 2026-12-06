@@ -229,6 +229,17 @@ pub fn slice(bytes: &[u8]) -> muro__slice {
     muro__slice_of(bytes)
 }
 
+/// A read or idle state with no stored header cursor. The next
+/// `FACT_BYTES` frames whatever bytes the host passes, from the start.
+/// Phase 4 is the step book's idle (`idleAt`), not [`PHASE_IDLE`].
+pub(crate) fn state_fresh(st: &step::St) -> bool {
+    match *st {
+        step::St::st(phase, _, _, _, hend, te, saw, cl) => {
+            (phase == 0 || phase == 4) && hend == 0 && te == 0 && saw == 0 && cl == 0
+        }
+    }
+}
+
 pub fn now_ms() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now()

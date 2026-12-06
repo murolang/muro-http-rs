@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use muro_http::{Config, MAX_STREAMS, Response, TlsConfig, serve};
+use muro_http::{Config, MAX_STREAMS, Response, TlsConfig, recycling, serve};
 
 /// An HTTP/2 stream limit: a whole number from 1 through `MAX_STREAMS`.
 fn parse_streams(v: &str) -> Option<i32> {
@@ -95,19 +95,20 @@ async fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    if let Err(e) = serve(cfg, hello).await {
+    if let Err(e) = serve(cfg, recycling(hello)).await {
         eprintln!("{e}");
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
 }
 
-fn hello(req: muro_http::Request) -> Response {
+fn hello(req: &mut muro_http::Request) -> Response {
     if req.path == "/health" || req.path == "/" || req.path.is_empty() {
-        Response::text(200, "hello\n")
+        Response::bytes(200, "text/plain; charset=utf-8", b"hello\n")
     } else if req.method.eq_ignore_ascii_case("POST") {
-        Response::new(200, req.body).with_header("content-type", "application/octet-stream")
+        Response::new(200, std::mem::take(&mut req.body))
+            .with_header("content-type", "application/octet-stream")
     } else {
-        Response::text(404, "not found\n")
+        Response::bytes(404, "text/plain; charset=utf-8", b"not found\n")
     }
 }

@@ -109,6 +109,23 @@ async fn main() -> std::io::Result<()> {
 }
 ```
 
+`Response::bytes` copies a slice into the response body. It avoids a
+fresh body allocation only when this worker already has a pooled
+buffer and the body is at most 64 KiB.
+
+The host returns request and response buffers to that pool after the
+handler returns. `Request` and `Response` have no `Drop` impl, so
+moving a field remains valid. A plain `Fn(Request)` handler moves
+fields out, so the host can only recycle empty request shells. Use
+`recycling` to wrap a handler that borrows the request when you want
+full request-buffer reuse.
+
+On HTTP/1.1, ready responses in a burst are written together. The
+host flushes once the coalesced output reaches 16 KiB (`OUT_BOUND` in
+`src/http1.rs`). That value is a flush threshold, not a hard cap: the
+held buffer can be about 16 KiB plus one more response, and that
+response may carry a body up to `Config::max_body`.
+
 ## WebSocket
 
 RFC 6455 upgrades over HTTP/1.1 (plain, or TLS with ALPN `http/1.1`)
