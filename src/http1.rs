@@ -67,6 +67,16 @@ pub fn classify_preface(buf: &[u8], http2: bool) -> Prelude {
 pub(crate) const SNIFF_LIMIT: usize = 64 * 1024;
 
 fn http1_line(buf: &[u8]) -> bool {
+    // RFC 9112 section 2.2: a recipient should ignore one leading empty
+    // line. That CRLF is not an HTTP/2 connection preface, so the sniffer
+    // has to look at the next line before it chooses HTTP/2.
+    let buf = if buf.starts_with(b"\r\n") {
+        &buf[2..]
+    } else if buf.starts_with(b"\n") {
+        &buf[1..]
+    } else {
+        buf
+    };
     match buf.iter().position(|&b| b == b'\n') {
         Some(i) => {
             let mut line = &buf[..i];
@@ -1038,6 +1048,24 @@ fn append_response(out: &mut Vec<u8>, resp: &Response, close: bool, head: bool, 
 
 #[cfg(test)]
 mod tests {
+    use super::{Prelude, classify_preface};
+
+    #[test]
+    fn one_leading_empty_line_stays_http1() {
+        let req = b"\r\nGET / HTTP/1.1\r\nHost: t\r\n\r\n";
+        assert_eq!(classify_preface(req, true), Prelude::Http1);
+        assert_eq!(
+            classify_preface(b"\nGET / HTTP/1.0\r\n\r\n", true),
+            Prelude::Http1
+        );
+        // No request line yet: keep reading, do not call it an HTTP/2 preface.
+        assert_eq!(classify_preface(b"\r\n", true), Prelude::Http1);
+        assert_eq!(
+            classify_preface(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n", true),
+            Prelude::H2c
+        );
+    }
+
     use super::append_response;
     use crate::handler::{Header, Response};
     use crate::muro_rt::muro__slice_of;
