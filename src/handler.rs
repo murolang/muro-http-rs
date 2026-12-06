@@ -51,7 +51,7 @@ fn take_string() -> String {
     taken.unwrap_or_default()
 }
 
-fn recycle_string(s: String) {
+pub(crate) fn recycle_string(s: String) {
     if s.capacity() == 0 || s.capacity() > 4096 {
         return;
     }

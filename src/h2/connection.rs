@@ -8,8 +8,8 @@ use crate::date::imf_fixdate;
 use crate::h2::err_word;
 use crate::h2::headers::{self, Table};
 use crate::handler::{
-    Handler, Header, Request, drop_hop_header, recycle_body, recycle_headers, recycle_request,
-    recycle_response,
+    Handler, Header, Request, drop_hop_header, pooled_copy, pooled_from_bytes, recycle_body,
+    recycle_headers, recycle_request, recycle_response, recycle_string, take_headers,
 };
 use crate::muro_rt::{muro__slice, muro__slice_of, muro__slice_sub};
 use crate::protocol::h2::{
@@ -859,44 +859,46 @@ impl<H: Handler> Connection<H> {
         {
             return;
         }
-        let mut method = Vec::new();
-        let mut path = Vec::new();
-        let mut authority = Vec::new();
-        let mut scheme = self.scheme.as_bytes().to_vec();
-        let mut headers = Vec::new();
+        // Same per-worker string and header pools as HTTP/1.1. Every
+        // pooled buffer is moved into the request or returned here.
+        // The request is recycled below.
+        let mut method = String::new();
+        let mut target = String::new();
+        let mut authority = String::new();
+        let mut scheme = String::new();
+        let mut headers = take_headers();
+        headers.clear();
         for (n, v) in &self.streams[i].fields {
             if n == b":method" {
-                method = v.clone();
+                set_pooled(&mut method, v);
             } else if n == b":path" {
-                path = v.clone();
+                set_pooled(&mut target, v);
             } else if n == b":authority" {
-                authority = v.clone();
+                set_pooled(&mut authority, v);
             } else if n == b":scheme" {
-                scheme = v.clone();
+                set_pooled(&mut scheme, v);
             } else if n.first() != Some(&b':') {
-                headers.push(Header::new(
-                    String::from_utf8_lossy(n).into_owned(),
-                    String::from_utf8_lossy(v).into_owned(),
-                ));
+                headers.push(Header::new(pooled_from_bytes(n), pooled_from_bytes(v)));
             }
         }
-        if !authority.is_empty() && headers.iter().all(|h| !h.name.eq_ignore_ascii_case("host")) {
-            headers.push(Header::new(
-                "host",
-                String::from_utf8_lossy(&authority).into_owned(),
-            ));
+        if scheme.is_empty() {
+            scheme = pooled_copy(&self.scheme);
         }
-        let target = String::from_utf8_lossy(&path).into_owned();
+        if !authority.is_empty() && headers.iter().all(|h| !h.name.eq_ignore_ascii_case("host")) {
+            headers.push(Header::new(pooled_copy("host"), authority));
+        } else {
+            recycle_string(authority);
+        }
         let (path_s, query) = split_path_query(&target);
         let req = Request {
-            method: String::from_utf8_lossy(&method).into_owned(),
-            target: target.clone(),
+            method,
+            target,
             path: path_s,
             query,
-            version: "HTTP/2.0".into(),
-            scheme: String::from_utf8_lossy(&scheme).into_owned(),
+            version: pooled_copy("HTTP/2.0"),
+            scheme,
             headers,
-            body: self.streams[i].req_body.clone(),
+            body: std::mem::take(&mut self.streams[i].req_body),
             peer: None,
             stream_id: self.streams[i].id,
         };
@@ -1434,9 +1436,14 @@ fn data_payload(flags: u64, p: &[u8]) -> (&[u8], bool) {
     (&p[skip..p.len() - pad], true)
 }
 
+fn set_pooled(slot: &mut String, bytes: &[u8]) {
+    recycle_string(std::mem::take(slot));
+    *slot = pooled_from_bytes(bytes);
+}
+
 fn split_path_query(target: &str) -> (String, String) {
     match target.split_once('?') {
-        Some((p, q)) => (p.to_string(), q.to_string()),
-        None => (target.to_string(), String::new()),
+        Some((p, q)) => (pooled_copy(p), pooled_copy(q)),
+        None => (pooled_copy(target), pooled_copy("")),
     }
 }
