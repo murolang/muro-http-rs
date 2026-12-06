@@ -73,6 +73,11 @@ struct Vector {
     request_text: Option<String>,
     #[serde(default)]
     request_hex: Option<String>,
+    /// Present when the text names exactly one HTTP/2 error code but this
+    /// server answers with a different, equally legal one. The value is
+    /// the specific reason. Without it a single named code is exact.
+    #[serde(default)]
+    exact_waiver: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +91,7 @@ enum Kind {
     Ws,
 }
 
+#[derive(Default)]
 struct Oracle {
     /// Some 4xx/5xx, or an HTTP/2 error, is required.
     must_reject: bool,
@@ -111,15 +117,35 @@ struct Oracle {
     must_close: bool,
     ws_fail: Vec<u16>,
     ws_accept: bool,
+    /// HTTP/2 bytes that stop inside a frame or an open header block.
+    /// Nothing can be answered yet, so the only claim is "no error".
+    incomplete: bool,
 }
 
+/// What the peer was seen to do. Silence is not an outcome: a run that
+/// timed out, or that ended with the connection closed and nothing
+/// signaled, is recorded as such and judged as a failure where the
+/// vector wants a positive result.
+#[derive(Debug, Default)]
 struct Outcome {
     status: Vec<u16>,
     connection_close: bool,
     goaway: Vec<u32>,
     rst: Vec<u32>,
     ws_close: Vec<u16>,
+    /// The connect failed or the whole exchange hit its deadline.
+    timed_out: bool,
+    /// The peer closed the socket (EOF) before the harness stopped reading.
+    eof: bool,
+    /// The harness sent a PING after the vector and waited for its ACK.
+    probed: bool,
+    /// PING ACKs that carry the probe's payload.
+    probe_acks: usize,
 }
+
+/// Opaque data of the liveness PING. A vector's own PING frames carry
+/// other data, so only the probe's ACK counts.
+const PROBE: [u8; 8] = *b"LIVENESS";
 
 fn handler(req: &mut Request) -> Response {
     if req.method.eq_ignore_ascii_case("POST")
@@ -888,6 +914,39 @@ fn header_section_ok(req: &[u8]) -> bool {
     true
 }
 
+/// A PING can follow these bytes without breaking them: they end on a
+/// frame boundary and no header block is left open (RFC 9113 section
+/// 4.3: a PING inside a block is a connection error).
+fn h2_probe_safe(b: &[u8]) -> bool {
+    if ends_mid_frame(b) {
+        return false;
+    }
+    let exact = b.starts_with(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+    if is_h2_preface(b) && !exact {
+        // A mistyped preface: the server answers with its own error.
+        return false;
+    }
+    let mut i = frame_off(b);
+    let mut open = false;
+    // After the preface, the server needs the client's SETTINGS before
+    // any other frame. Without one the probe itself would be the error.
+    // Frames with no preface get the harness's own preface and SETTINGS.
+    let mut settings = !exact;
+    while i + 9 <= b.len() {
+        let len = ((b[i] as usize) << 16) | ((b[i + 1] as usize) << 8) | b[i + 2] as usize;
+        let ty = b[i + 3];
+        let flags = b[i + 4];
+        if ty == 4 && flags & 0x1 == 0 {
+            settings = true;
+        }
+        if ty == 1 || ty == 9 {
+            open = flags & 0x04 == 0;
+        }
+        i += 9 + len;
+    }
+    settings && !open
+}
+
 /// The buffer stops in the middle of the HTTP/2 preface or a frame.
 /// The peer has not finished sending, so the absence of an error is
 /// the connection still waiting.
@@ -1373,7 +1432,7 @@ fn oracle_of(v: &Vector, bytes: &[u8]) -> Oracle {
     } else {
         Vec::new()
     };
-    let h2_exact = false;
+    let h2_exact = h2_codes.len() == 1 && v.exact_waiver.is_none();
     // "No HTTP status" and "No compression error" are not acceptance.
     // An alternative the text permits (also permits RST) is not a
     // failure either way.
@@ -1412,6 +1471,12 @@ fn oracle_of(v: &Vector, bytes: &[u8]) -> Oracle {
         must_reject = false;
     }
     if !header_section_ok(bytes) {
+        must_accept = false;
+    }
+    let incomplete = h2_kind && !h2_probe_safe(bytes);
+    if incomplete {
+        // No complete request or control exchange: an acceptance cannot
+        // be observed, so it is not claimed.
         must_accept = false;
     }
     let ws_fail = if ws_failure_expected(expected) {
@@ -1453,6 +1518,7 @@ fn oracle_of(v: &Vector, bytes: &[u8]) -> Oracle {
         must_close,
         ws_fail,
         ws_accept,
+        incomplete,
     }
 }
 
@@ -1486,6 +1552,9 @@ fn accepted(out: &Outcome) -> bool {
 }
 
 fn judge(kind: Kind, oracle: &Oracle, bytes: &[u8], out: &Outcome) -> Option<String> {
+    if out.timed_out {
+        return Some("the exchange timed out before the peer answered".into());
+    }
     if matches!(kind, Kind::H2 | Kind::H2Frames)
         && oracle
             .h2_forbid
@@ -1497,7 +1566,12 @@ fn judge(kind: Kind, oracle: &Oracle, bytes: &[u8], out: &Outcome) -> Option<Str
             oracle.h2_forbid, out.goaway, out.rst
         ));
     }
-    if matches!(kind, Kind::H2 | Kind::H2Frames) && ends_mid_frame(bytes) && !rejected(out) {
+    if matches!(kind, Kind::H2 | Kind::H2Frames) && oracle.incomplete && !rejected(out) {
+        // Truncated input has no answer. It must still leave the
+        // connection open: a close with no GOAWAY is a failure too.
+        if out.eof && out.goaway.is_empty() {
+            return Some("connection closed with no GOAWAY on incomplete input".into());
+        }
         return None;
     }
     if oracle.expect_100_wait {
@@ -1516,6 +1590,31 @@ fn judge(kind: Kind, oracle: &Oracle, bytes: &[u8], out: &Outcome) -> Option<Str
         }
     }
     if matches!(kind, Kind::H2 | Kind::H2Frames) && !oracle.h2_codes.is_empty() {
+        let signaled: Vec<u32> = out
+            .goaway
+            .iter()
+            .chain(out.rst.iter())
+            .copied()
+            .filter(|c| *c != 0)
+            .collect();
+        if oracle.h2_exact {
+            // The text names one code. Every error this server signals
+            // must be that code, and one must be signaled.
+            let named = oracle.h2_codes[0];
+            if signaled.is_empty() {
+                return Some(format!(
+                    "h2 error {named} missing; goaway={:?} rst={:?} status={:?}",
+                    out.goaway, out.rst, out.status
+                ));
+            }
+            if signaled.iter().any(|c| *c != named) {
+                return Some(format!(
+                    "h2 code {named} wanted exactly; goaway={:?} rst={:?} status={:?}",
+                    out.goaway, out.rst, out.status
+                ));
+            }
+            return None;
+        }
         let hit = oracle
             .h2_codes
             .iter()
@@ -1523,22 +1622,13 @@ fn judge(kind: Kind, oracle: &Oracle, bytes: &[u8], out: &Outcome) -> Option<Str
         if hit {
             return None;
         }
-        let signaled = out.goaway.iter().any(|c| *c != 0) || !out.rst.is_empty();
-        if oracle.h2_exact && signaled {
-            return Some(format!(
-                "h2 code {:?} missing; goaway={:?} rst={:?} status={:?}",
-                oracle.h2_codes, out.goaway, out.rst, out.status
-            ));
-        }
         if !rejected(out) {
             return Some(format!(
                 "h2 error {:?} missing; goaway={:?} rst={:?} status={:?}",
                 oracle.h2_codes, out.goaway, out.rst, out.status
             ));
         }
-        if rejected(out) {
-            return None;
-        }
+        return None;
     }
     if matches!(kind, Kind::H2 | Kind::H2Frames) && oracle.h2_need_error && !rejected(out) {
         return Some(format!(
@@ -1571,7 +1661,7 @@ fn judge(kind: Kind, oracle: &Oracle, bytes: &[u8], out: &Outcome) -> Option<Str
             return None;
         }
         // A header block that never terminated is still being read.
-        if !headers_complete(bytes) && out.status.is_empty() && out.goaway.is_empty() {
+        if !headers_complete(bytes) && out.status.is_empty() && out.goaway.is_empty() && !out.eof {
             return None;
         }
         // Expect: 100-continue with a short body: 100, then wait. The
@@ -1587,10 +1677,18 @@ fn judge(kind: Kind, oracle: &Oracle, bytes: &[u8], out: &Outcome) -> Option<Str
         ));
     }
     if oracle.must_accept && !accepted(out) {
-        // PING, SETTINGS, and other control frames have no :status.
-        // No HTTP/2 error means the frame was accepted.
+        // PING, SETTINGS, and other control frames have no :status. The
+        // harness follows them with a PING of its own: its ACK shows the
+        // connection survived the vector and read every frame in order.
+        // No error alone is silence, and silence is not acceptance.
         if matches!(kind, Kind::H2 | Kind::H2Frames) && !rejected(out) {
-            return None;
+            if out.probe_acks > 0 {
+                return None;
+            }
+            return Some(format!(
+                "expected acceptance, but no :status and no PING ACK (probed={} eof={}); statuses={:?}",
+                out.probed, out.eof, out.status
+            ));
         }
         let st = out.status.first().copied();
         if st == Some(400) && framing_policy_reject(bytes) {
@@ -1659,11 +1757,8 @@ async fn exchange(
     {
         Ok(out) => out,
         Err(_) => Outcome {
-            status: Vec::new(),
-            connection_close: false,
-            goaway: Vec::new(),
-            rst: Vec::new(),
-            ws_close: Vec::new(),
+            timed_out: true,
+            ..Outcome::default()
         },
     }
 }
@@ -1678,11 +1773,8 @@ async fn exchange_inner(
         Ok(s) => s,
         Err(_) => {
             return Outcome {
-                status: Vec::new(),
-                connection_close: false,
-                goaway: Vec::new(),
-                rst: Vec::new(),
-                ws_close: Vec::new(),
+                timed_out: true,
+                ..Outcome::default()
             };
         }
     };
@@ -1691,7 +1783,7 @@ async fn exchange_inner(
         if sock.write_all(ws_handshake()).await.is_err() {
             return empty_outcome();
         }
-        let head = read_budget(&mut sock, Duration::from_millis(400), true, false).await;
+        let (head, _) = read_budget(&mut sock, Duration::from_millis(400), true, false).await;
         if !parse_outcome(&head).status.contains(&101) {
             return parse_outcome(&head);
         }
@@ -1712,27 +1804,59 @@ async fn exchange_inner(
     } else {
         bytes
     };
-    if sock.write_all(send).await.is_err() {
-        return empty_outcome();
-    }
-    let buf = read_budget(
+    // A write error means the peer closed early (an error response is
+    // already on its way). Read what it sent rather than discard it.
+    let _ = sock.write_all(send).await;
+    let (mut buf, mut eof) = read_budget(
         &mut sock,
         Duration::from_millis(700),
         kind == Kind::H1,
         pipelined,
     )
     .await;
-    parse_outcome(&buf)
+    let mut probed = false;
+    if matches!(kind, Kind::H2 | Kind::H2Frames) && h2_probe_safe(bytes) && !eof {
+        let seen = h2_view(&buf);
+        if seen.status.is_empty() && seen.goaway.is_empty() && seen.rst.is_empty() {
+            let mut ping = Vec::new();
+            ping.extend_from_slice(&[0, 0, 8, 6, 0, 0, 0, 0, 0]);
+            ping.extend_from_slice(&PROBE);
+            probed = sock.write_all(&ping).await.is_ok();
+            let (more, more_eof) = read_probe_ack(&mut sock, buf.clone()).await;
+            buf = more;
+            eof = more_eof;
+        }
+    }
+    let mut out = parse_outcome(&buf);
+    out.eof = eof;
+    out.probed = probed;
+    out
+}
+
+/// Keep reading until the probe's ACK or a GOAWAY arrives, for at most
+/// half a second. Returns everything read, and whether the peer closed.
+async fn read_probe_ack(sock: &mut TcpStream, mut buf: Vec<u8>) -> (Vec<u8>, bool) {
+    let mut tmp = [0u8; 8192];
+    let deadline = tokio::time::Instant::now() + Duration::from_millis(500);
+    loop {
+        let view = h2_view(&buf);
+        if view.probe_acks > 0 || !view.goaway.is_empty() {
+            return (buf, false);
+        }
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if left.is_zero() {
+            return (buf, false);
+        }
+        match tokio::time::timeout(left, sock.read(&mut tmp)).await {
+            Ok(Ok(0)) | Ok(Err(_)) => return (buf, true),
+            Ok(Ok(n)) => buf.extend_from_slice(&tmp[..n]),
+            Err(_) => return (buf, false),
+        }
+    }
 }
 
 fn empty_outcome() -> Outcome {
-    Outcome {
-        status: Vec::new(),
-        connection_close: false,
-        goaway: Vec::new(),
-        rst: Vec::new(),
-        ws_close: Vec::new(),
-    }
+    Outcome::default()
 }
 
 async fn read_ws(sock: &mut TcpStream) -> Vec<u8> {
@@ -1791,8 +1915,9 @@ async fn read_budget(
     budget: Duration,
     http: bool,
     pipelined: bool,
-) -> Vec<u8> {
+) -> (Vec<u8>, bool) {
     let mut buf = Vec::new();
+    let mut eof = false;
     let mut tmp = [0u8; 32 * 1024];
     let deadline = tokio::time::Instant::now() + budget;
     loop {
@@ -1802,7 +1927,11 @@ async fn read_budget(
         }
         let slice = left.min(Duration::from_millis(120));
         match tokio::time::timeout(slice, sock.read(&mut tmp)).await {
-            Ok(Ok(0)) | Err(_) | Ok(Err(_)) => break,
+            Ok(Ok(0)) | Ok(Err(_)) => {
+                eof = true;
+                break;
+            }
+            Err(_) => break,
             Ok(Ok(n)) => {
                 buf.extend_from_slice(&tmp[..n]);
                 if buf.len() > 1024 * 1024 {
@@ -1817,7 +1946,7 @@ async fn read_budget(
             }
         }
     }
-    buf
+    (buf, eof)
 }
 
 fn h1_enough(buf: &[u8], pipelined: bool) -> bool {
@@ -1855,6 +1984,7 @@ fn parse_outcome(buf: &[u8]) -> Outcome {
             goaway: Vec::new(),
             rst: Vec::new(),
             ws_close,
+            ..Outcome::default()
         };
     }
     h2_view(buf)
@@ -1950,6 +2080,7 @@ fn h2_view(buf: &[u8]) -> Outcome {
     let mut status = Vec::new();
     let mut goaway = Vec::new();
     let mut rst = Vec::new();
+    let mut probe_acks = 0usize;
     let mut blocks: BTreeMap<u32, Vec<u8>> = BTreeMap::new();
     let mut i = 0;
     while i + 9 <= buf.len() {
@@ -1975,6 +2106,7 @@ fn h2_view(buf: &[u8]) -> Outcome {
                     }
                 }
             }
+            6 if flags & 0x1 != 0 && payload == PROBE => probe_acks += 1,
             3 if payload.len() >= 4 => {
                 rst.push(u32::from_be_bytes(payload[..4].try_into().unwrap()));
             }
@@ -1987,10 +2119,10 @@ fn h2_view(buf: &[u8]) -> Outcome {
     }
     Outcome {
         status,
-        connection_close: false,
         goaway,
         rst,
-        ws_close: Vec::new(),
+        probe_acks,
+        ..Outcome::default()
     }
 }
 
@@ -2169,6 +2301,177 @@ fn empty_vectors_are_skipped() {
             "h2-window-exhaustion/v05-both-windows-zero",
             "http2-preface-typos/h2-client-preface-truncated-001",
             "http2-preface-typos/v15-empty-input",
+        ]
+    );
+}
+
+fn accept_oracle() -> Oracle {
+    Oracle {
+        must_accept: true,
+        ..Oracle::default()
+    }
+}
+
+/// An HTTP/2 PING frame, which has no `:status` to wait for.
+fn ping_frame() -> Vec<u8> {
+    let mut v = vec![0, 0, 8, 6, 0, 0, 0, 0, 0];
+    v.extend_from_slice(b"12345678");
+    v
+}
+
+#[test]
+fn http2_silence_is_not_acceptance() {
+    let out = Outcome {
+        probed: true,
+        ..Outcome::default()
+    };
+    let why = judge(Kind::H2Frames, &accept_oracle(), &ping_frame(), &out);
+    assert!(why.is_some(), "silence passed as acceptance");
+}
+
+#[test]
+fn http2_acceptance_needs_a_status_or_the_probe_ack() {
+    let by_status = Outcome {
+        status: vec![200],
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H2, &accept_oracle(), &ping_frame(), &by_status).is_none());
+    let by_probe = Outcome {
+        probed: true,
+        probe_acks: 1,
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H2Frames, &accept_oracle(), &ping_frame(), &by_probe).is_none());
+    let errored = Outcome {
+        goaway: vec![1],
+        probe_acks: 1,
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H2Frames, &accept_oracle(), &ping_frame(), &errored).is_some());
+}
+
+#[test]
+fn a_timeout_fails_every_vector() {
+    let out = Outcome {
+        timed_out: true,
+        ..Outcome::default()
+    };
+    for kind in [Kind::H1, Kind::H2, Kind::H2Frames, Kind::Ws] {
+        assert!(judge(kind, &Oracle::default(), b"", &out).is_some());
+    }
+}
+
+#[test]
+fn http1_silence_is_not_acceptance() {
+    let req = b"GET / HTTP/1.1\r\nHost: t\r\n\r\n";
+    let silent = Outcome::default();
+    assert!(judge(Kind::H1, &accept_oracle(), req, &silent).is_some());
+    let closed = Outcome {
+        eof: true,
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H1, &accept_oracle(), req, &closed).is_some());
+    let ok = Outcome {
+        status: vec![200],
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H1, &accept_oracle(), req, &ok).is_none());
+}
+
+#[test]
+fn incomplete_http2_input_must_not_close_the_connection() {
+    let oracle = Oracle {
+        incomplete: true,
+        ..Oracle::default()
+    };
+    let waiting = Outcome::default();
+    assert!(judge(Kind::H2, &oracle, b"PRI * HTTP/2.0\r\n", &waiting).is_none());
+    let closed = Outcome {
+        eof: true,
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H2, &oracle, b"PRI * HTTP/2.0\r\n", &closed).is_some());
+}
+
+fn exact_oracle(code: u32) -> Oracle {
+    Oracle {
+        h2_codes: vec![code],
+        h2_exact: true,
+        h2_need_error: true,
+        ..Oracle::default()
+    }
+}
+
+#[test]
+fn a_single_named_code_is_exact() {
+    let right = Outcome {
+        goaway: vec![1],
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H2, &exact_oracle(1), b"", &right).is_none());
+    let wrong = Outcome {
+        goaway: vec![9],
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H2, &exact_oracle(1), b"", &wrong).is_some());
+    let mixed = Outcome {
+        rst: vec![1],
+        goaway: vec![9],
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H2, &exact_oracle(1), b"", &mixed).is_some());
+    let none = Outcome {
+        status: vec![400],
+        ..Outcome::default()
+    };
+    assert!(judge(Kind::H2, &exact_oracle(1), b"", &none).is_some());
+}
+
+#[test]
+fn a_vector_that_names_one_code_gets_an_exact_oracle() {
+    let vectors = load_vectors();
+    let mut exact = 0;
+    for v in &vectors {
+        let bytes = wire_bytes(v);
+        let kind = classify(v, &bytes);
+        if skip_reason(v, &bytes, kind).is_some() {
+            continue;
+        }
+        let o = oracle_of(v, &bytes);
+        if o.h2_exact {
+            assert_eq!(o.h2_codes.len(), 1, "{}", v.id);
+            exact += 1;
+        }
+    }
+    assert!(exact >= 20, "only {exact} vectors check an exact code");
+}
+
+#[test]
+fn exact_waivers_are_few_and_say_why() {
+    let vectors = load_vectors();
+    let mut ids = Vec::new();
+    for v in &vectors {
+        let Some(why) = v.exact_waiver.as_deref() else {
+            continue;
+        };
+        assert!(why.len() >= 120, "{}: the reason is too short: {why}", v.id);
+        assert!(
+            why.contains("RFC 9113"),
+            "{}: the reason names no RFC 9113 section: {why}",
+            v.id
+        );
+        ids.push(v.id.as_str());
+    }
+    ids.sort_unstable();
+    assert_eq!(
+        ids,
+        [
+            "h2-window-exhaustion/v11-connection-window-initial",
+            "h2-window-exhaustion/v22-data-padding-accounting",
+            "h2hc-005",
+            "h2hc-011",
+            "http2-continuation/H2-CONT-016-A",
+            "http2-idle-frames/h2-half-closed-remote-headers-received-stream-1",
         ]
     );
 }
