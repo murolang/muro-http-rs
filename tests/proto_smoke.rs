@@ -229,3 +229,29 @@ fn huff_decode_is_linear_enough() {
         t.elapsed()
     );
 }
+
+#[test]
+fn host_class_one_host() {
+    use request::*;
+    let s = |b: &[u8]| muro__slice_of(b);
+    // 0 valid and non-empty, 1 empty, 2 not a host.
+    assert_eq!(hostClass(s(b"example.com")), 0);
+    assert_eq!(hostClass(s(b"example.com:8080")), 0);
+    assert_eq!(hostClass(s(b"127.0.0.1")), 0);
+    assert_eq!(hostClass(s(b"[::1]")), 0);
+    assert_eq!(hostClass(s(b"[::1]:443")), 0);
+    assert_eq!(hostClass(s(b"example.com%2Cevil")), 0);
+    assert_eq!(hostClass(s(b"")), 1);
+    assert_eq!(hostClass(s(b"a,b")), 2);
+    assert_eq!(hostClass(s(b"a, b")), 2);
+    assert_eq!(hostClass(s(b"a b")), 2);
+    assert_eq!(hostClass(s(b"a\tb")), 2);
+    assert_eq!(
+        statusOf(s(b"GET / HTTP/1.1\r\nHost: a,b\r\n\r\n")),
+        statuszdmalformed()
+    );
+    assert_eq!(
+        statusOf(s(b"GET / HTTP/1.1\r\nHost: [::1]:443\r\n\r\n")),
+        statuszdok()
+    );
+}
