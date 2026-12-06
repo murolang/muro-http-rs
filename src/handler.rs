@@ -131,23 +131,6 @@ impl Request {
     }
 }
 
-impl Drop for Request {
-    fn drop(&mut self) {
-        recycle_string(std::mem::take(&mut self.method));
-        recycle_string(std::mem::take(&mut self.target));
-        recycle_string(std::mem::take(&mut self.path));
-        recycle_string(std::mem::take(&mut self.query));
-        recycle_string(std::mem::take(&mut self.version));
-        recycle_string(std::mem::take(&mut self.scheme));
-        for mut header in self.headers.drain(..) {
-            recycle_string(std::mem::take(&mut header.name));
-            recycle_string(std::mem::take(&mut header.value));
-        }
-        recycle_header_vec(std::mem::take(&mut self.headers));
-        recycle_body(std::mem::take(&mut self.body));
-    }
-}
-
 /// A handler response. The host writes `Connection`, `Content-Length`
 /// (or HTTP/2 framing), and `Date` itself; those names in `headers` are
 /// dropped.
@@ -180,7 +163,9 @@ impl Response {
     }
 
     /// Status, one `content-type` header, and a body copied from `body`.
-    /// Buffers come from a per-thread pool after the first response.
+    /// Avoids a fresh body allocation only when this worker already has
+    /// a pooled buffer and `body` is at most 64 KiB (the pool keeps no
+    /// larger buffer).
     pub fn bytes(status: u16, content_type: &str, body: &[u8]) -> Self {
         let mut owned = take_body();
         owned.clear();
@@ -216,18 +201,6 @@ impl Response {
     }
 }
 
-impl Drop for Response {
-    fn drop(&mut self) {
-        recycle_string(std::mem::take(&mut self.reason));
-        for mut header in self.headers.drain(..) {
-            recycle_string(std::mem::take(&mut header.name));
-            recycle_string(std::mem::take(&mut header.value));
-        }
-        recycle_header_vec(std::mem::take(&mut self.headers));
-        recycle_body(std::mem::take(&mut self.body));
-    }
-}
-
 /// A request handler. Must be cheap to clone (or wrap in `Arc`).
 pub trait Handler: Clone + Send + Sync + 'static {
     fn handle(&self, req: Request) -> Response;
@@ -240,6 +213,17 @@ where
     fn handle(&self, req: Request) -> Response {
         self(req)
     }
+}
+
+pub(crate) fn recycle_response(resp: Response) {
+    recycle_string(resp.reason);
+    let mut headers = resp.headers;
+    for header in headers.drain(..) {
+        recycle_string(header.name);
+        recycle_string(header.value);
+    }
+    recycle_header_vec(headers);
+    recycle_body(resp.body);
 }
 
 pub(crate) fn drop_hop_header(name: &str) -> bool {

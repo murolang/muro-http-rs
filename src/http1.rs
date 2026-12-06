@@ -13,8 +13,8 @@ use crate::book::{
 };
 use crate::date::{imf_fixdate, with_imf_fixdate};
 use crate::handler::{
-    Handler, Header, Request, Response, drop_hop_header, pooled_copy, pooled_from_bytes, take_body,
-    take_headers,
+    Handler, Header, Request, Response, drop_hop_header, pooled_copy, pooled_from_bytes,
+    recycle_response, take_body, take_headers,
 };
 use crate::muro_rt::muro__slice_of;
 use crate::protocol::render;
@@ -25,7 +25,9 @@ pub(crate) const PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
 
 /// Bytes pulled into the connection buffer on one read.
 const READ_CHUNK: usize = 16 * 1024;
-/// Flush the coalesced output once it reaches this size.
+/// Coalescing flush threshold: a burst is written once `out` reaches
+/// this size. The held buffer can be about `OUT_BOUND` plus one more
+/// response, and that response may carry a body up to `max_body`.
 const OUT_BOUND: usize = 16 * 1024;
 /// Largest complete frame kept for a same-connection replay.
 const FRAME_CACHE: usize = 2048;
@@ -444,6 +446,7 @@ where
         with_imf_fixdate(|date| {
             append_response(&mut self.out, &response, close, head, date);
         });
+        recycle_response(response);
         let n = (self.out.len() - before) as u64;
         if self.out.len() >= OUT_BOUND && self.flush_out().await.is_err() {
             self.graceful_close().await;
@@ -456,14 +459,20 @@ where
             self.graceful_close().await;
             return Ok(Drive::Close);
         }
+        // StepOut is Copy, so this typestate stays in `next` as well.
+        // frame_end consults `self.st` on the replay path, so it must
+        // not lag behind on Drive::Again.
+        self.st = next.take();
         if !self.pending().is_empty() {
             return Ok(Drive::Again(Box::new(next)));
         }
-        self.st = next.take();
         Ok(Drive::Continue)
     }
 
     fn frame_end(&self, req: &StepOut) -> usize {
+        // `self.st` is the typestate after the previous request. Use it
+        // (kept in sync on Drive::Again) rather than `req`, which is
+        // already a framed handoff and is not a fresh read state.
         if book::state_fresh(&self.st)
             && let Some(hit) = self.cache_hit()
             && hit.hend == req.hend
@@ -773,25 +782,17 @@ async fn read_into<R: AsyncRead + Unpin>(io: &mut R, buf: &mut Vec<u8>) -> io::R
 }
 
 fn decode_chunked(mut s: &[u8]) -> Result<Vec<u8>, ()> {
+    // Stay as strict as the book: only CRLF line endings, and no
+    // whitespace inside the chunk-size hex.
     let mut out = take_body();
     out.clear();
     loop {
-        let nl = s.iter().position(|&b| b == b'\n').ok_or(())?;
-        let mut line = &s[..nl];
-        if line.ends_with(b"\r") {
-            line = &line[..line.len() - 1];
-        }
+        let line = crlf_line(&mut s)?;
         let size_str = line.split(|&b| b == b';').next().unwrap_or(line);
         let size = parse_hex(size_str)?;
-        s = &s[nl + 1..];
         if size == 0 {
             loop {
-                let nl = s.iter().position(|&b| b == b'\n').ok_or(())?;
-                let mut line = &s[..nl];
-                if line.ends_with(b"\r") {
-                    line = &line[..line.len() - 1];
-                }
-                s = &s[nl + 1..];
+                let line = crlf_line(&mut s)?;
                 if line.is_empty() {
                     return Ok(out);
                 }
@@ -804,12 +805,20 @@ fn decode_chunked(mut s: &[u8]) -> Result<Vec<u8>, ()> {
         s = &s[size..];
         if s.starts_with(b"\r\n") {
             s = &s[2..];
-        } else if s.starts_with(b"\n") {
-            s = &s[1..];
         } else {
             return Err(());
         }
     }
+}
+
+fn crlf_line<'a>(s: &mut &'a [u8]) -> Result<&'a [u8], ()> {
+    let nl = s.iter().position(|&b| b == b'\n').ok_or(())?;
+    if nl == 0 || s[nl - 1] != b'\r' {
+        return Err(());
+    }
+    let line = &s[..nl - 1];
+    *s = &s[nl + 1..];
+    Ok(line)
 }
 
 fn parse_hex(s: &[u8]) -> Result<usize, ()> {
@@ -822,7 +831,6 @@ fn parse_hex(s: &[u8]) -> Result<usize, ()> {
             b'0'..=b'9' => b - b'0',
             b'a'..=b'f' => b - b'a' + 10,
             b'A'..=b'F' => b - b'A' + 10,
-            b' ' | b'\t' => continue,
             _ => return Err(()),
         };
         n = n

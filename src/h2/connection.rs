@@ -7,7 +7,7 @@
 use crate::date::imf_fixdate;
 use crate::h2::err_word;
 use crate::h2::headers::{self, Table};
-use crate::handler::{Handler, Header, Request, drop_hop_header};
+use crate::handler::{Handler, Header, Request, drop_hop_header, recycle_response};
 use crate::muro_rt::{muro__slice, muro__slice_of, muro__slice_sub};
 use crate::protocol::h2::{
     self, Class, ErrCode, Event, Fault, FrameType, Preface, Role, StreamState,
@@ -900,10 +900,11 @@ impl<H: Handler> Connection<H> {
         let body = if no_body {
             Vec::new()
         } else {
-            resp.body.clone()
+            std::mem::take(&mut resp.body)
         };
         let headers = std::mem::take(&mut resp.headers);
         self.queue_response(i, status, no_body, body, content_len, headers);
+        recycle_response(resp);
     }
 
     fn queue_response(

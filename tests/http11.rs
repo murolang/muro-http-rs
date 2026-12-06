@@ -192,7 +192,7 @@ async fn large_header_is_rejected_or_answered() {
 #[tokio::test]
 async fn too_large_body() {
     let (addr, _h) = spawn_server(
-        |mut req: muro_http::Request| Response::new(200, std::mem::take(&mut req.body)),
+        |req: muro_http::Request| Response::new(200, req.body),
         false,
     )
     .await;
