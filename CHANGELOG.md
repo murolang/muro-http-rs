@@ -11,8 +11,9 @@ Callers change nothing. This is additive.
   written together. The connection keeps one buffer and a cursor, and
   the book still frames each request. Request and response buffers are
   pooled, and the Date header is reused for the current second.
-- `Response::bytes` builds a body from a slice without a fresh
-  allocation on a pooled worker.
+- `Response::bytes` builds a body from a slice. It avoids a fresh
+  body allocation only when this worker already has a pooled buffer
+  and the body is at most 64 KiB.
 - Tests cover a mixed pipelined burst, a mid-burst error close, a
   split two-request prefix, a response larger than the write bound,
   and a slow reader.
