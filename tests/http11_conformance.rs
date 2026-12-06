@@ -532,6 +532,8 @@ async fn malformed_chunked_bodies_are_rejected() {
         "-5\r\nhello\r\n0\r\n\r\n",                 // signed size
         "0x5\r\nhello\r\n0\r\n\r\n",                // 0x prefix
         "5;\r\nhello\r\n0\r\n\r\n",                 // bare chunk-ext semicolon
+        "5\nhello\r\n0\r\n\r\n",                    // bare LF in the size line
+        "5 0\r\nhello\r\n0\r\n\r\n",                // space inside the size hex
     ] {
         let req =
             format!("POST /echo HTTP/1.1\r\nHost: t\r\nTransfer-Encoding: chunked\r\n\r\n{body}");

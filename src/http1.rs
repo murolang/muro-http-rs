@@ -783,13 +783,13 @@ async fn read_into<R: AsyncRead + Unpin>(io: &mut R, buf: &mut Vec<u8>) -> io::R
 
 fn decode_chunked(mut s: &[u8]) -> Result<Vec<u8>, ()> {
     // Stay as strict as the book: only CRLF line endings, and no
-    // whitespace inside the chunk-size hex.
+    // whitespace inside the chunk-size hex. Optional BWS is allowed
+    // after the size, before a chunk-ext semicolon (RFC 9112 7.1.1).
     let mut out = take_body();
     out.clear();
     loop {
         let line = crlf_line(&mut s)?;
-        let size_str = line.split(|&b| b == b';').next().unwrap_or(line);
-        let size = parse_hex(size_str)?;
+        let size = parse_chunk_size(line)?;
         if size == 0 {
             loop {
                 let line = crlf_line(&mut s)?;
@@ -819,6 +819,21 @@ fn crlf_line<'a>(s: &mut &'a [u8]) -> Result<&'a [u8], ()> {
     let line = &s[..nl - 1];
     *s = &s[nl + 1..];
     Ok(line)
+}
+
+fn parse_chunk_size(line: &[u8]) -> Result<usize, ()> {
+    let mut i = 0;
+    while i < line.len() && line[i].is_ascii_hexdigit() {
+        i += 1;
+    }
+    let size = parse_hex(&line[..i])?;
+    while i < line.len() && (line[i] == b' ' || line[i] == b'\t') {
+        i += 1;
+    }
+    if i < line.len() && line[i] != b';' {
+        return Err(());
+    }
+    Ok(size)
 }
 
 fn parse_hex(s: &[u8]) -> Result<usize, ()> {
