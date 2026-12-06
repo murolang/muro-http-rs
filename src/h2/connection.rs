@@ -6,7 +6,7 @@
 
 use crate::date::imf_fixdate;
 use crate::h2::err_word;
-use crate::h2::headers::{self, Table};
+use crate::h2::headers::{self, MAX_HEADER_LIST_SIZE, Table};
 use crate::handler::{
     Handler, Header, Request, drop_hop_header, pooled_copy, pooled_from_bytes, recycle_body,
     recycle_headers, recycle_request, recycle_response, recycle_string, take_headers,
@@ -698,25 +698,41 @@ impl<H: Handler> Connection<H> {
         } else {
             Mode::mRequest
         };
-        match headers::decode(&mut self.dec, blk, mode, keep) {
+        match headers::decode_limited(&mut self.dec, blk, mode, keep, MAX_HEADER_LIST_SIZE) {
             Err(code) => {
                 self.goaway_code(code);
                 Err(())
             }
-            Ok((fields, hs)) => {
+            Ok(d) => {
                 if !keep {
                     return Ok(());
                 }
-                if h2sem::hsFault(hs) != 0 {
-                    self.stream_rst(i, h2sem::hsCode(hs));
+                if h2sem::hsFault(d.hs) != 0 {
+                    self.stream_rst(i, h2sem::hsCode(d.hs));
                     return Ok(());
+                }
+                if d.over {
+                    // The block was decoded in full, so the table is in
+                    // step. The advertised header-list budget is advisory
+                    // (RFC 9113 6.5.2), so the server's answer to a request
+                    // over it is 431 (RFC 9110 15.5.32), as 413 is for a
+                    // body over the limit. Trailers have no response of
+                    // their own, so those are a stream error.
+                    if trailer {
+                        self.stream_rst(i, err_word(ErrCode::enhanceYourCalm));
+                        return Ok(());
+                    }
+                    self.streams[i].headers_done = true;
+                    self.streams[i].discard = true;
+                    self.queue_response(i, 431, true, Vec::new(), 0, Vec::new());
+                    return if self.goaway { Err(()) } else { Ok(()) };
                 }
                 if trailer {
                     return Ok(());
                 }
-                self.streams[i].fields = fields;
-                self.streams[i].has_len = h2sem::hsHasLength(hs);
-                self.streams[i].length = h2sem::hsLength(hs);
+                self.streams[i].fields = d.fields;
+                self.streams[i].has_len = h2sem::hsHasLength(d.hs);
+                self.streams[i].length = h2sem::hsLength(d.hs);
                 self.streams[i].headers_done = true;
                 Ok(())
             }
@@ -1314,14 +1330,23 @@ impl<H: Handler> Connection<H> {
     }
 
     fn queue_preface_settings(&mut self) {
-        let mut p = Vec::with_capacity(30);
-        let ids = [1u16, 2, 3, 4, 5];
-        let vals = [TABLE_SIZE as u32, 0, self.max_streams as u32, 65535, 16384];
+        let mut p = Vec::with_capacity(36);
+        // HEADER_TABLE_SIZE, ENABLE_PUSH, MAX_CONCURRENT_STREAMS,
+        // INITIAL_WINDOW_SIZE, MAX_FRAME_SIZE, MAX_HEADER_LIST_SIZE.
+        let ids = [1u16, 2, 3, 4, 5, 6];
+        let vals = [
+            TABLE_SIZE as u32,
+            0,
+            self.max_streams as u32,
+            65535,
+            16384,
+            MAX_HEADER_LIST_SIZE as u32,
+        ];
         for (id, val) in ids.into_iter().zip(vals) {
             p.extend_from_slice(&id.to_be_bytes());
             p.extend_from_slice(&val.to_be_bytes());
         }
-        self.put_frame(30, typ(FrameType::ftSettings), 0, 0, &p);
+        self.put_frame(36, typ(FrameType::ftSettings), 0, 0, &p);
     }
 
     fn put_frame(&mut self, len: u64, ty: u64, flags: u64, sid: u64, payload: &[u8]) {
@@ -1445,5 +1470,33 @@ fn split_path_query(target: &str) -> (String, String) {
     match target.split_once('?') {
         Some((p, q)) => (pooled_copy(p), pooled_copy(q)),
         None => (pooled_copy(target), pooled_copy("")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::handler::Response;
+
+    fn connection() -> Connection<impl Handler> {
+        let handler = |_: Request| Response::text(200, "hi");
+        Connection::new(handler, 0, 0, "http").expect("connection")
+    }
+
+    #[test]
+    fn preface_settings_advertise_the_header_list_budget() {
+        let mut c = connection();
+        let out = c.take_out();
+        assert_eq!(out[3], 4, "first frame is SETTINGS");
+        let len = ((out[0] as usize) << 16) | ((out[1] as usize) << 8) | out[2] as usize;
+        let mut found = None;
+        for e in out[9..9 + len].chunks(6) {
+            let id = u16::from_be_bytes([e[0], e[1]]);
+            let val = u32::from_be_bytes([e[2], e[3], e[4], e[5]]);
+            if id == 6 {
+                found = Some(val);
+            }
+        }
+        assert_eq!(found, Some(MAX_HEADER_LIST_SIZE as u32));
     }
 }
