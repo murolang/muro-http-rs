@@ -5,12 +5,14 @@ additive, a minor release may break.
 
 ## 0.3.0
 
-**Breaking:** `muro_rt::muro__Nat` is a `u64`, not an `Arc` Peano node.
-`muro__NatNode` is gone. `muro__zero` is `0`. `muro__suc` adds one and
-panics with `muro Nat overflow` past 2^64-1. `muro__from_u64` returns
-the integer and `muro__to_u64` reads it. Book functions that took a
-`muro__Nat` struct now take a `u64`. The host API (`Config`, `Request`,
-`Response`, `serve`, `serve_ws`) is unchanged.
+**Breaking:** `muro_rt::muro__Nat` is a type alias for `u64`, not an
+`Arc` Peano node. `muro__NatNode` is gone. `Debug` prints a plain
+number (`7`), not `muro__Nat(7)`. `muro__zero` is `0`. `muro__suc`
+adds one and panics with `muro Nat overflow` past 2^64-1.
+`muro__from_u64` returns the integer and `muro__to_u64` reads it.
+Book functions that took a `muro__Nat` struct now take a `u64`. The
+host API (`Config`, `Request`, `Response`, `serve`, `serve_ws`) is
+unchanged.
 
 Callers who regenerate must pass plain integers, drop Peano adapters
 (`zero`, `suc`, `NatNode`), and regenerate `src/muro_rt.rs` together
@@ -26,9 +28,9 @@ this runtime.
   request line fit), otherwise 414 when they hold a SP, otherwise 400
   for a non-tchar, otherwise 501. A failed write of `100 Continue`
   after a peer close now closes the step. The
-  other fourteen books are unchanged at source. Library `plus`, `pred`,
-  `minus`, `max`, `min`, and `compare` are one host operation. `pred`
-  and `minus` saturate at zero.
+  other fourteen books are unchanged at source. `hpack::max`,
+  `hpack::min`, and `hpack::minus` are one comparison or subtraction
+  on `u64`, and `minus` saturates at zero.
 
 ## 0.2.0
 

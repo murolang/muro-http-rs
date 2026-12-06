@@ -41,12 +41,13 @@ shares the same `muro__slice` type and the same `muro__Nat` (`u64`).
 compiler in `$MURO_SRC` and the books in `$MURO_HTTP` (both default to
 checkouts under `$HOME/Research`).
 
-Regenerating: pass plain integers for `Nat`. `muro__zero` is `0`,
-`muro__suc` adds one and panics with `muro Nat overflow` past 2^64-1,
-and `muro__from_u64` / `muro__to_u64` are the identity. Drop Peano
-adapters (`zero`, `suc`, `NatNode`). Regenerate `src/muro_rt.rs` and
-every book together. A book emitted by Muro 0.25.5 does not compile
-against this runtime.
+Regenerating: pass plain integers for `Nat`. `muro__Nat` is a type
+alias for `u64`, so `Debug` prints a plain number, not `muro__Nat(N)`.
+`muro__zero` is `0`, `muro__suc` adds one and panics with `muro Nat
+overflow` past 2^64-1, and `muro__from_u64` / `muro__to_u64` are the
+identity. Drop Peano adapters (`zero`, `suc`, `NatNode`). Regenerate
+`src/muro_rt.rs` and every book together. A book emitted by Muro
+0.25.5 does not compile against this runtime.
 
 ## Run the hello server
 
