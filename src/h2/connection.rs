@@ -178,6 +178,11 @@ pub struct Connection<H> {
     batch_completed: usize,
     live_slots: usize,
     pending_responses: usize,
+    /// Stream ids reset (by the peer or by us) while frames of the
+    /// current input were parsed. A fast-path response framed for one of
+    /// them during this input is removed before the input returns, as
+    /// when every response waited for `pump`.
+    reset_in_input: Vec<u64>,
     req_scratch: Request,
     batch_date: Option<[u8; 29]>,
     max_streams: i32,
@@ -231,6 +236,7 @@ impl<H: Handler> Connection<H> {
             batch_completed: 0,
             live_slots: 0,
             pending_responses: 0,
+            reset_in_input: Vec::new(),
             req_scratch: Request {
                 method: String::new(),
                 target: String::new(),
@@ -321,12 +327,16 @@ impl<H: Handler> Connection<H> {
         // connection into GOAWAY, and then those responses must not be
         // written, as when every response waited for `pump`.
         let out_before = self.out.len();
+        self.reset_in_input.clear();
         let rc = self.process_in();
         if rc.is_err() && !self.goaway {
             self.goaway_code(err_word(ErrCode::internalError));
         }
         if !self.goaway {
             self.pump();
+            if !self.reset_in_input.is_empty() {
+                self.drop_reset_responses_since(out_before);
+            }
         } else {
             // `pump` is what normally returns closed-stream bodies to the
             // pool. A connection error skips it so GOAWAY framing stays
@@ -353,6 +363,31 @@ impl<H: Handler> Connection<H> {
                 || ty == typ(FrameType::ftHeaders)
                 || ty == typ(FrameType::ftContinuation);
             if !response {
+                self.out.copy_within(read..end, write);
+                write += end - read;
+            }
+            read = end;
+        }
+        self.out.truncate(write);
+    }
+
+    /// Remove HEADERS, CONTINUATION and DATA frames appended to `out`
+    /// at or after `from` on streams reset during this input, keeping
+    /// every other frame in order.
+    fn drop_reset_responses_since(&mut self, from: usize) {
+        let from = from.min(self.out.len());
+        let mut read = from;
+        let mut write = from;
+        while read + 9 <= self.out.len() {
+            let b = &self.out[read..read + 9];
+            let len = ((b[0] as usize) << 16) | ((b[1] as usize) << 8) | b[2] as usize;
+            let ty = u64::from(b[3]);
+            let sid = u64::from(u32::from_be_bytes([b[5], b[6], b[7], b[8]]) & 0x7fff_ffff);
+            let end = (read + 9 + len).min(self.out.len());
+            let response = ty == typ(FrameType::ftData)
+                || ty == typ(FrameType::ftHeaders)
+                || ty == typ(FrameType::ftContinuation);
+            if !(response && self.reset_in_input.contains(&sid)) {
                 self.out.copy_within(read..end, write);
                 write += end - read;
             }
@@ -614,8 +649,11 @@ impl<H: Handler> Connection<H> {
             }
             if let Some(i) = self.find_stream(sid) {
                 self.streams[i].rst_recv = true;
-                self.streams[i].resp_ready = false;
+                self.set_resp_ready(i, false);
             }
+            // The fast path can free the slot as soon as the response is
+            // framed, so the id is noted even when the slot is gone.
+            self.note_reset(sid);
             Ok(())
         } else if ty == typ(FrameType::ftPriority) {
             match self.state_recv(ty, flags, sid) {
@@ -1722,7 +1760,14 @@ impl<H: Handler> Connection<H> {
         self.emit_rst(sid, code);
     }
 
+    fn note_reset(&mut self, sid: u64) {
+        if !self.reset_in_input.contains(&sid) {
+            self.reset_in_input.push(sid);
+        }
+    }
+
     fn emit_rst(&mut self, sid: u64, code: u64) {
+        self.note_reset(sid);
         let p = (code as u32).to_be_bytes();
         self.put_frame(4, typ(FrameType::ftRstStream), 0, sid, &p);
     }
@@ -2274,5 +2319,97 @@ mod tests {
             out.push(crate::protocol::hpack::intOctet(n, 7, 0, i) as u8);
         }
         out.extend_from_slice(bytes);
+    }
+    fn response_frames_on(buf: &[u8], sid: u32) -> usize {
+        frames(buf)
+            .iter()
+            .filter(|(ty, _, s, _)| (*ty == 0 || *ty == 1 || *ty == 9) && *s == sid)
+            .count()
+    }
+
+    fn rst_frames_on(buf: &[u8], sid: u32) -> usize {
+        frames(buf)
+            .iter()
+            .filter(|(ty, _, s, _)| *ty == 3 && *s == sid)
+            .count()
+    }
+
+    /// A response framed while parsing is withdrawn when a later frame of
+    /// the same input resets that stream, as when responses waited for
+    /// pump. Responses of other streams in the same input stay.
+    #[test]
+    fn reset_later_in_the_same_input_withdraws_the_framed_response() {
+        let blk = get_block();
+        let rst = 8u32.to_be_bytes();
+        // Peer RST_STREAM after the request.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(3, 0, 1, &rst));
+        w.extend(frame(1, 0x05, 3, &blk));
+        assert!(c.input(&w).is_ok());
+        let out = c.take_out();
+        assert_eq!(response_frames_on(&out, 1), 0);
+        assert_eq!(response_frames_on(&out, 3), 2);
+        // Request ended by DATA, then peer RST_STREAM.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x04, 1, &blk));
+        w.extend(frame(0, 0x01, 1, b"abc"));
+        w.extend(frame(3, 0, 1, &rst));
+        assert!(c.input(&w).is_ok());
+        assert_eq!(response_frames_on(c.pending(), 1), 0);
+        // DATA after the request ended is a stream error.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(0, 0x01, 1, b"zz"));
+        assert!(c.input(&w).is_ok());
+        let out = c.pending();
+        assert_eq!(response_frames_on(out, 1), 0);
+        assert_eq!(rst_frames_on(out, 1), 1);
+        // Large response: only its HEADERS was framed before the reset.
+        let big = |_: Request| Response::text(200, "x".repeat(70000));
+        let mut c = Connection::new(big, 0, 0, "http").expect("connection");
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(3, 0, 1, &rst));
+        assert!(c.input(&w).is_ok());
+        assert_eq!(response_frames_on(c.pending(), 1), 0);
+        assert_eq!(c.pending_responses, 0);
+    }
+
+    /// A reset in a later input does not retract a response that an
+    /// earlier input already framed.
+    #[test]
+    fn reset_in_a_later_input_keeps_the_earlier_response() {
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &get_block()));
+        assert!(c.input(&w).is_ok());
+        assert_eq!(response_frames_on(&c.take_out(), 1), 2);
+        assert!(c.input(&frame(3, 0, 1, &8u32.to_be_bytes())).is_ok());
+        assert!(c.pending().is_empty());
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &get_block()));
+        assert!(c.input(&w).is_ok());
+        assert!(c.input(&frame(3, 0, 1, &8u32.to_be_bytes())).is_ok());
+        assert_eq!(response_frames_on(c.pending(), 1), 2);
+    }
+
+    /// Peer RST_STREAM clears resp_ready through set_resp_ready, so
+    /// pending_responses does not keep counting a deferred response.
+    #[test]
+    fn peer_reset_keeps_pending_responses_consistent() {
+        let big = |_: Request| Response::text(200, "x".repeat(70000));
+        let mut c = Connection::new(big, 0, 0, "http").expect("connection");
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &get_block()));
+        assert!(c.input(&w).is_ok());
+        assert_eq!(c.pending_responses, 1);
+        let _ = c.take_out();
+        assert!(c.input(&frame(3, 0, 1, &8u32.to_be_bytes())).is_ok());
+        assert_eq!(c.pending_responses, 0);
     }
 }
