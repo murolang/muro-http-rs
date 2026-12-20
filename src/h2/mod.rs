@@ -3,6 +3,7 @@
 
 pub mod connection;
 pub mod headers;
+mod memo;
 
 pub use connection::Connection;
 pub use headers::{
