@@ -168,6 +168,9 @@ pub struct Connection<H> {
     block_pool: Vec<Vec<u8>>,
     hdr_pool: Vec<Vec<u8>>,
     streams: Vec<Stream>,
+    /// Stream id of each slot, or 0 when the slot is free. Lookups read
+    /// this instead of the stream records, which hold the header buffers.
+    live_id: Vec<u64>,
     max_streams: i32,
     inp: Vec<u8>,
     out: Vec<u8>,
@@ -213,6 +216,7 @@ impl<H: Handler> Connection<H> {
             block_pool: Vec::new(),
             hdr_pool: Vec::new(),
             streams: Vec::new(),
+            live_id: Vec::new(),
             max_streams,
             inp: Vec::new(),
             out: Vec::new(),
@@ -1244,6 +1248,7 @@ impl<H: Handler> Connection<H> {
             }
             if finished {
                 self.streams[i].used = false;
+                self.live_id[i] = 0;
             }
         }
     }
@@ -1375,7 +1380,16 @@ impl<H: Handler> Connection<H> {
     }
 
     fn find_stream(&self, id: u64) -> Option<usize> {
-        self.streams.iter().position(|s| s.used && s.id == id)
+        // Id 0 is the connection, and it is also the free-slot mark.
+        if id == 0 {
+            return None;
+        }
+        let found = self.live_id.iter().position(|&slot| slot == id);
+        debug_assert_eq!(
+            found,
+            self.streams.iter().position(|s| s.used && s.id == id)
+        );
+        found
     }
 
     fn count_active(&self) -> usize {
@@ -1386,13 +1400,16 @@ impl<H: Handler> Connection<H> {
     }
 
     fn alloc_stream(&mut self, id: u64) -> Option<usize> {
-        if let Some(i) = self.streams.iter().position(|s| !s.used) {
+        debug_assert_ne!(id, 0);
+        let win = self.peer_init_window as i64;
+        if let Some(i) = self.live_id.iter().position(|&slot| slot == 0) {
             self.recycle_stream_body(i);
-            self.streams[i] = Stream::new(id, self.peer_init_window as i64);
+            self.streams[i] = Stream::new(id, win);
+            self.live_id[i] = id;
             return Some(i);
         }
-        self.streams
-            .push(Stream::new(id, self.peer_init_window as i64));
+        self.streams.push(Stream::new(id, win));
+        self.live_id.push(id);
         Some(self.streams.len() - 1)
     }
 
