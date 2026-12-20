@@ -316,6 +316,11 @@ impl<H: Handler> Connection<H> {
     }
 
     fn drive(&mut self) -> Result<(), ()> {
+        // Responses can be framed straight into `out` while frames are
+        // parsed. A later frame in the same input can still turn the
+        // connection into GOAWAY, and then those responses must not be
+        // written, as when every response waited for `pump`.
+        let out_before = self.out.len();
         let rc = self.process_in();
         if rc.is_err() && !self.goaway {
             self.goaway_code(err_word(ErrCode::internalError));
@@ -327,8 +332,33 @@ impl<H: Handler> Connection<H> {
             // pool. A connection error skips it so GOAWAY framing stays
             // as queued; recycle those buffers anyway.
             self.release_done();
+            self.drop_responses_since(out_before);
         }
         if self.goaway { Err(()) } else { rc }
+    }
+
+    /// Remove HEADERS, CONTINUATION and DATA frames appended to `out`
+    /// at or after `from`, keeping connection frames and GOAWAY in order.
+    fn drop_responses_since(&mut self, from: usize) {
+        let from = from.min(self.out.len());
+        let mut read = from;
+        let mut write = from;
+        while read + 9 <= self.out.len() {
+            let b = &self.out[read..read + 9];
+            let len = ((b[0] as usize) << 16) | ((b[1] as usize) << 8) | b[2] as usize;
+            let ty = b[3];
+            let end = (read + 9 + len).min(self.out.len());
+            let ty = u64::from(ty);
+            let response = ty == typ(FrameType::ftData)
+                || ty == typ(FrameType::ftHeaders)
+                || ty == typ(FrameType::ftContinuation);
+            if !response {
+                self.out.copy_within(read..end, write);
+                write += end - read;
+            }
+            read = end;
+        }
+        self.out.truncate(write);
     }
 
     /// Parse every complete frame buffered in `inp`.
