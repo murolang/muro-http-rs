@@ -3,6 +3,44 @@
 Versions below 1.0 follow the pre-1.0 convention: a patch release is
 additive, a minor release may break.
 
+## 0.3.3
+
+Callers change nothing.
+
+- Faster HTTP/2, mostly at many concurrent streams. A request header
+  block that left the HPACK decoder table unchanged reuses the decoded
+  fields and the semantic verdict, and a repeated response shape reuses
+  its encoded block, with `Date` appended for the current second. The
+  saved request is prepared once and copied into a reusable `Request`,
+  and the `Date` is read at most once per input. Header buffers are
+  pooled on the connection.
+- The connection keeps its stream counts and the list of live and free
+  slots up to date instead of scanning the stream table on every
+  request, and it finds a stream by id in a compact id column instead
+  of walking the stream records. A finished stream frees its slot at
+  once, and `SETTINGS_MAX_CONCURRENT_STREAMS` is still enforced within
+  one input.
+- Single-frame response `HEADERS` and small `DATA` frames are written
+  straight into the connection output, and the server writes from that
+  buffer and clears it, so the output buffer keeps its capacity
+  between reads instead of being taken and allocated again. The
+  HTTP/2 read buffer is 32 KiB, up from 16 KiB. Single-frame request
+  `HEADERS` are not copied into the header buffer first.
+- Responses are still framed by the Muro `h2` and `h2sem` books, and
+  the wire behavior of 0.3.2 is kept when frames are answered while
+  the input is parsed. A response framed before a GOAWAY or a reset of
+  its stream later in the same input is not written. A stream closed
+  by a response written while the input is parsed counts as
+  half-closed (remote) until the input ends, so a
+  later `HEADERS` on it is a stream error, not a connection error.
+  `RST_STREAM` is written at most once per stream per input. A
+  `WINDOW_UPDATE` that overflows the send window of such a stream is
+  a stream error. Every header block on such a stream is decoded,
+  including one split across `CONTINUATION` frames, so the HPACK
+  dynamic table stays in step, and invalid HPACK in such a block is a
+  connection error of type `COMPRESSION_ERROR`. Regression tests cover
+  these cases.
+
 ## 0.3.2
 
 Callers change nothing.
