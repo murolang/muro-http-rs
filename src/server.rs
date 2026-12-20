@@ -440,35 +440,41 @@ where
     };
     if !seed.is_empty() {
         let _ = conn.input(seed);
-        let out = conn.take_out();
         if conn.is_closing() {
-            return finish_h2(io, &out, true).await;
+            let res = finish_h2(io, conn.pending(), true).await;
+            conn.clear_out();
+            return res;
         }
-        flush_h2(io, &out).await?;
+        flush_h2(io, conn.pending()).await?;
+        conn.clear_out();
     }
     let idle = Duration::from_millis(cfg.idle_ms.max(1));
-    let mut tmp = [0u8; 16 * 1024];
+    let mut tmp = [0u8; 32 * 1024];
     loop {
         let read = tokio::time::timeout(idle, io.read(&mut tmp)).await;
         match read {
             Ok(Ok(0)) => {
                 conn.peer_closed();
-                let out = conn.take_out();
-                return finish_h2(io, &out, true).await;
+                let res = finish_h2(io, conn.pending(), true).await;
+                conn.clear_out();
+                return res;
             }
             Ok(Ok(n)) => {
                 let closing = conn.input(&tmp[..n]).is_err();
-                let out = conn.take_out();
                 if closing {
-                    return finish_h2(io, &out, true).await;
+                    let res = finish_h2(io, conn.pending(), true).await;
+                    conn.clear_out();
+                    return res;
                 }
-                flush_h2(io, &out).await?;
+                flush_h2(io, conn.pending()).await?;
+                conn.clear_out();
             }
             Ok(Err(e)) => return Err(e),
             Err(_) => {
                 conn.idle();
-                let out = conn.take_out();
-                return finish_h2(io, &out, true).await;
+                let res = finish_h2(io, conn.pending(), true).await;
+                conn.clear_out();
+                return res;
             }
         }
     }
