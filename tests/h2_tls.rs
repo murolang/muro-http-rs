@@ -16,6 +16,7 @@ use tokio_rustls::TlsConnector;
 fn connector(cert: &rcgen::Certificate, alpn: &[&[u8]]) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     roots.add(cert.der().clone()).expect("add root");
+    #[allow(deprecated)]
     let mut cfg = ClientConfig::builder()
         .with_root_certificates(roots)
         .with_no_client_auth();
