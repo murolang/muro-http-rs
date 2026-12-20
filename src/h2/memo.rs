@@ -18,7 +18,7 @@ const RESP_SLOTS: usize = 16;
 #[derive(Debug)]
 pub(crate) struct ReqMemo {
     live: bool,
-    gen: u64,
+    epoch: u64,
     block: Vec<u8>,
     fields: Vec<(Vec<u8>, Vec<u8>)>,
     has_len: u64,
@@ -32,7 +32,7 @@ impl ReqMemo {
     pub(crate) fn new() -> Self {
         Self {
             live: false,
-            gen: 0,
+            epoch: 0,
             block: Vec::new(),
             fields: Vec::new(),
             has_len: 0,
@@ -42,15 +42,15 @@ impl ReqMemo {
         }
     }
 
-    pub(crate) fn matches(&self, gen: u64, block: &[u8]) -> bool {
-        self.live && self.gen == gen && self.block == block
+    pub(crate) fn matches(&self, epoch: u64, block: &[u8]) -> bool {
+        self.live && self.epoch == epoch && self.block == block
     }
 
-    pub(crate) fn store(&mut self, gen: u64, block: &[u8], decoded: &Decoded) {
+    pub(crate) fn store(&mut self, epoch: u64, block: &[u8], decoded: &Decoded) {
         self.live = false;
         self.block.clear();
         self.block.extend_from_slice(block);
-        self.gen = gen;
+        self.epoch = epoch;
         self.over = decoded.over;
         self.rst = if h2sem::hsFault(decoded.hs) != 0 {
             h2sem::hsCode(decoded.hs)
@@ -104,7 +104,7 @@ pub(crate) fn copy_field_list(dst: &mut Vec<(Vec<u8>, Vec<u8>)>, src: &[(Vec<u8>
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct RespSlot {
     live: bool,
     fault: bool,
@@ -116,21 +116,6 @@ struct RespSlot {
     /// Encoded fields except the `Date` this host appends. A faulting
     /// shape stores the whole `:status 500` block here instead.
     block: Vec<u8>,
-}
-
-impl Default for RespSlot {
-    fn default() -> Self {
-        Self {
-            live: false,
-            fault: false,
-            append_date: false,
-            send_len: false,
-            status: 0,
-            len_txt: Vec::new(),
-            extras: Vec::new(),
-            block: Vec::new(),
-        }
-    }
 }
 
 /// Encoded response blocks, one per field shape. `Date` is shared.
@@ -302,9 +287,8 @@ fn build_fields(status: u16, headers: &[Header], content_len: usize, date: &[u8]
         extras.push((name.clone(), value.clone()));
         fields.push((name, value));
     }
-    let send_len = status != 204
-        && status != 304
-        && !fields.iter().any(|(name, _)| name == b"content-length");
+    let send_len =
+        status != 204 && status != 304 && !fields.iter().any(|(name, _)| name == b"content-length");
     let len_txt = if send_len {
         decimal(content_len)
     } else {
@@ -445,7 +429,11 @@ mod tests {
     #[test]
     fn repeated_shapes_match_a_fresh_encode() {
         let shapes = [
-            (200u16, vec![("content-type", "text/plain; charset=utf-8")], 6usize),
+            (
+                200u16,
+                vec![("content-type", "text/plain; charset=utf-8")],
+                6usize,
+            ),
             (200, vec![("Content-Type", "text/plain")], 0),
             (404, vec![("content-type", "text/plain; charset=utf-8")], 10),
             (204, vec![], 0),
@@ -482,13 +470,37 @@ mod tests {
         let headers = headers_of(&[("content-type", "text/plain")]);
         let mut memos = RespMemos::new();
         let mut first = Vec::new();
-        memos.write_dated(&mut first, 200, &headers, 6, b"Sun, 06 Nov 1994 08:49:37 GMT");
+        memos.write_dated(
+            &mut first,
+            200,
+            &headers,
+            6,
+            b"Sun, 06 Nov 1994 08:49:37 GMT",
+        );
         let mut second = Vec::new();
-        memos.write_dated(&mut second, 200, &headers, 6, b"Mon, 07 Nov 1994 08:49:38 GMT");
+        memos.write_dated(
+            &mut second,
+            200,
+            &headers,
+            6,
+            b"Mon, 07 Nov 1994 08:49:38 GMT",
+        );
         assert_ne!(first, second);
-        assert_eq!(second, reference(200, &headers, 6, b"Mon, 07 Nov 1994 08:49:38 GMT"));
+        assert_eq!(
+            second,
+            reference(200, &headers, 6, b"Mon, 07 Nov 1994 08:49:38 GMT")
+        );
         let mut other = Vec::new();
-        memos.write_dated(&mut other, 404, &headers, 10, b"Mon, 07 Nov 1994 08:49:38 GMT");
-        assert_eq!(other, reference(404, &headers, 10, b"Mon, 07 Nov 1994 08:49:38 GMT"));
+        memos.write_dated(
+            &mut other,
+            404,
+            &headers,
+            10,
+            b"Mon, 07 Nov 1994 08:49:38 GMT",
+        );
+        assert_eq!(
+            other,
+            reference(404, &headers, 10, b"Mon, 07 Nov 1994 08:49:38 GMT")
+        );
     }
 }

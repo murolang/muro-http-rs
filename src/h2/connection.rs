@@ -676,10 +676,10 @@ impl<H: Handler> Connection<H> {
             self.goaway_code(err_word(ErrCode::enhanceYourCalm));
             return Err(());
         }
-        if self.streams[i].hdr.capacity() == 0 {
-            if let Some(buf) = self.hdr_pool.pop() {
-                self.streams[i].hdr = buf;
-            }
+        if self.streams[i].hdr.capacity() == 0
+            && let Some(buf) = self.hdr_pool.pop()
+        {
+            self.streams[i].hdr = buf;
         }
         self.streams[i].hdr.extend_from_slice(frag);
         if flags & h2::flagEndHeaders() != 0 {
@@ -751,7 +751,7 @@ impl<H: Handler> Connection<H> {
         } else {
             Mode::mRequest
         };
-        let gen = self.dec.generation();
+        let epoch = self.dec.generation();
         match headers::decode_limited(&mut self.dec, blk, mode, keep, MAX_HEADER_LIST_SIZE) {
             Err(code) => {
                 self.goaway_code(code);
@@ -761,9 +761,9 @@ impl<H: Handler> Connection<H> {
                 if !keep {
                     return Ok(());
                 }
-                let stable = !trailer && self.dec.generation() == gen;
+                let stable = !trailer && self.dec.generation() == epoch;
                 if stable {
-                    self.req_memo.store(gen, blk, &d);
+                    self.req_memo.store(epoch, blk, &d);
                 }
                 if h2sem::hsFault(d.hs) != 0 {
                     self.stream_rst(i, h2sem::hsCode(d.hs));
@@ -1293,7 +1293,9 @@ impl<H: Handler> Connection<H> {
 
     fn recycle_block(&mut self, i: usize) {
         let mut block = std::mem::take(&mut self.streams[i].resp_block);
-        if block.capacity() == 0 || block.capacity() > 4096 || self.block_pool.len() >= BLOCK_POOL_MAX
+        if block.capacity() == 0
+            || block.capacity() > 4096
+            || self.block_pool.len() >= BLOCK_POOL_MAX
         {
             return;
         }
@@ -1740,7 +1742,8 @@ mod tests {
         let mut out = Vec::new();
         let mut i = 0;
         while i + 9 <= buf.len() {
-            let len = ((buf[i] as usize) << 16) | ((buf[i + 1] as usize) << 8) | buf[i + 2] as usize;
+            let len =
+                ((buf[i] as usize) << 16) | ((buf[i + 1] as usize) << 8) | buf[i + 2] as usize;
             if i + 9 + len > buf.len() {
                 break;
             }
@@ -1801,11 +1804,17 @@ mod tests {
         c.input(&input).expect("static pair");
         let blocks = header_blocks(&c.take_out());
         assert_eq!(blocks.len(), 2);
-        assert_eq!(blocks[0].1, blocks[1].1, "identical requests diverged on the wire");
+        assert_eq!(
+            blocks[0].1, blocks[1].1,
+            "identical requests diverged on the wire"
+        );
         let fields = decode_resp(&blocks[0].1);
         assert_eq!(field(&fields, b":status"), b"200");
         assert_eq!(field(&fields, b"content-length"), b"6");
-        assert_eq!(field(&fields, b"content-type"), b"text/plain; charset=utf-8");
+        assert_eq!(
+            field(&fields, b"content-type"),
+            b"text/plain; charset=utf-8"
+        );
         assert_eq!(field(&fields, b"date").len(), 29);
 
         let mut insert = vec![0x82, 0x86, 0x84, 0x40, 0x03];
@@ -1816,16 +1825,18 @@ mod tests {
         next.extend(frame(1, 0x05, 7, &indexed));
         next.extend(frame(1, 0x05, 9, &indexed));
         c.input(&next).expect("insert then index");
-        let got = seen.lock().unwrap();
-        let names = |i: usize, name: &str| {
-            got[i]
-                .iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, v)| v.as_str())
-        };
-        assert_eq!(names(2, "x-a"), Some("1"));
-        assert_eq!(names(3, "x-a"), Some("1"));
-        assert_eq!(names(4, "x-a"), Some("1"));
+        {
+            let got = seen.lock().unwrap();
+            let header = |i: usize, name: &str| {
+                got[i]
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, v)| v.clone())
+            };
+            assert_eq!(header(2, "x-a").as_deref(), Some("1"));
+            assert_eq!(header(3, "x-a").as_deref(), Some("1"));
+            assert_eq!(header(4, "x-a").as_deref(), Some("1"));
+        }
 
         let mut shift = vec![0x82, 0x86, 0x84, 0x40, 0x03];
         shift.extend_from_slice(b"x-b");
@@ -1834,9 +1845,18 @@ mod tests {
         again.extend(frame(1, 0x05, 13, &indexed));
         c.input(&again).expect("shifted index");
         let got = seen.lock().unwrap();
-        assert_eq!(names(5, "x-b"), Some("2"));
         assert_eq!(
-            got[6].iter().find(|(n, _)| n == "x-b").map(|(_, v)| v.as_str()),
+            got[5]
+                .iter()
+                .find(|(n, _)| n == "x-b")
+                .map(|(_, v)| v.as_str()),
+            Some("2")
+        );
+        assert_eq!(
+            got[6]
+                .iter()
+                .find(|(n, _)| n == "x-b")
+                .map(|(_, v)| v.as_str()),
             Some("2"),
             "a stale request memo reused the previous dynamic entry"
         );
@@ -1865,12 +1885,18 @@ mod tests {
     fn an_oversized_block_stays_431_when_repeated() {
         let mut block = vec![0x82, 0x86, 0x84, 0x01, 0x09];
         block.extend_from_slice(b"localhost");
-        let value = vec![b'v'; 400];
-        for i in 0..80 {
+        // Short literals: the uncompressed list (name + value + 32) crosses
+        // the budget while the block still fits in one frame, and nothing
+        // is indexed so the decoder table does not move.
+        for i in 0..920u32 {
             block.push(0x00);
-            let name = format!("x{i:02}");
-            push_raw(&mut block, name.as_bytes());
-            push_raw(&mut block, &value);
+            let name = [
+                b'a' + (i / (26 * 26)) as u8,
+                b'a' + ((i / 26) % 26) as u8,
+                b'a' + (i % 26) as u8,
+            ];
+            push_raw(&mut block, &name);
+            push_raw(&mut block, b"z");
         }
         let mut c = connection();
         let mut input = startup();

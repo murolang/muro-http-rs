@@ -48,7 +48,7 @@ pub struct Table {
     slots: u64,
     /// Bumps when an entry is inserted or evicted, or `cap` changes.
     /// Equal values mean the same entries, order, and cap.
-    gen: u64,
+    epoch: u64,
 }
 
 impl Table {
@@ -62,18 +62,18 @@ impl Table {
             cap: limit,
             limit,
             slots,
-            gen: 0,
+            epoch: 0,
         }
     }
 
     /// Identity of the dynamic table. A header block decoded at this
     /// value, that leaves it unchanged, decodes the same way again.
     pub(crate) fn generation(&self) -> u64 {
-        self.gen
+        self.epoch
     }
 
     fn bump(&mut self) {
-        self.gen = self.gen.wrapping_add(1);
+        self.epoch = self.epoch.wrapping_add(1);
     }
 
     fn evict(&mut self) {
@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn generation_moves_only_when_the_table_does() {
         let mut table = Table::new(4096);
-        let gen = table.generation();
+        let epoch = table.generation();
         let static_block = [0x82u8];
         decode_limited(
             &mut table,
@@ -396,7 +396,7 @@ mod tests {
             MAX_HEADER_LIST_SIZE,
         )
         .expect("static index");
-        assert_eq!(table.generation(), gen);
+        assert_eq!(table.generation(), epoch);
 
         let insert = [0x40, 0x01, b'a', 0x01, b'b'];
         decode_limited(
@@ -407,7 +407,7 @@ mod tests {
             MAX_HEADER_LIST_SIZE,
         )
         .expect("insert");
-        assert_ne!(table.generation(), gen);
+        assert_ne!(table.generation(), epoch);
 
         let after_insert = table.generation();
         decode_limited(
