@@ -8,11 +8,108 @@
 
 use crate::date::with_imf_fixdate;
 use crate::h2::headers::{self, Decoded};
-use crate::handler::{Header, drop_hop_header};
+use crate::handler::{Header, Request, drop_hop_header};
 use crate::muro_rt::muro__slice_of;
 use crate::protocol::h2sem::{self, Mode};
 
 const RESP_SLOTS: usize = 16;
+
+/// Pre-parsed request fields for a saved request block, ready to copy
+/// into a reusable `Request` without re-validating UTF-8 or touching
+/// thread-local string pools.
+#[derive(Debug, Default)]
+struct PreparedRequest {
+    method: String,
+    target: String,
+    path: String,
+    query: String,
+    scheme: String,
+    headers: Vec<(String, String)>,
+}
+
+impl PreparedRequest {
+    fn build(&mut self, fields: &[(Vec<u8>, Vec<u8>)], default_scheme: &str) {
+        self.method.clear();
+        self.target.clear();
+        self.scheme.clear();
+        self.headers.clear();
+        let mut authority = String::new();
+        for (n, v) in fields {
+            if n == b":method" {
+                set_from_bytes(&mut self.method, v);
+            } else if n == b":path" {
+                set_from_bytes(&mut self.target, v);
+            } else if n == b":authority" {
+                set_from_bytes(&mut authority, v);
+            } else if n == b":scheme" {
+                set_from_bytes(&mut self.scheme, v);
+            } else if n.first() != Some(&b':') {
+                let mut name = String::new();
+                let mut value = String::new();
+                set_from_bytes(&mut name, n);
+                set_from_bytes(&mut value, v);
+                self.headers.push((name, value));
+            }
+        }
+        if self.scheme.is_empty() {
+            self.scheme.push_str(default_scheme);
+        }
+        if !authority.is_empty()
+            && self
+                .headers
+                .iter()
+                .all(|(name, _)| !name.eq_ignore_ascii_case("host"))
+        {
+            self.headers.push(("host".to_string(), authority));
+        }
+        self.path.clear();
+        self.query.clear();
+        match self.target.split_once('?') {
+            Some((p, q)) => {
+                self.path.push_str(p);
+                self.query.push_str(q);
+            }
+            None => {
+                self.path.push_str(&self.target);
+            }
+        }
+    }
+
+    fn fill(&self, dst: &mut Request, stream_id: u64, body: Vec<u8>) {
+        copy_str(&mut dst.method, &self.method);
+        copy_str(&mut dst.target, &self.target);
+        copy_str(&mut dst.path, &self.path);
+        copy_str(&mut dst.query, &self.query);
+        copy_str(&mut dst.version, "HTTP/2.0");
+        copy_str(&mut dst.scheme, &self.scheme);
+        if dst.headers.len() > self.headers.len() {
+            dst.headers.truncate(self.headers.len());
+        }
+        for (slot, (name, value)) in dst.headers.iter_mut().zip(self.headers.iter()) {
+            copy_str(&mut slot.name, name);
+            copy_str(&mut slot.value, value);
+        }
+        for (name, value) in self.headers.iter().skip(dst.headers.len()) {
+            dst.headers.push(Header::new(name.as_str(), value.as_str()));
+        }
+        dst.body = body;
+        dst.peer = None;
+        dst.stream_id = stream_id;
+    }
+}
+
+fn copy_str(dst: &mut String, src: &str) {
+    dst.clear();
+    dst.push_str(src);
+}
+
+fn set_from_bytes(dst: &mut String, bytes: &[u8]) {
+    dst.clear();
+    match std::str::from_utf8(bytes) {
+        Ok(text) => dst.push_str(text),
+        Err(_) => dst.push_str(&String::from_utf8_lossy(bytes)),
+    }
+}
 
 /// One saved request block, and what decoding it produced.
 #[derive(Debug)]
@@ -21,6 +118,7 @@ pub(crate) struct ReqMemo {
     epoch: u64,
     block: Vec<u8>,
     fields: Vec<(Vec<u8>, Vec<u8>)>,
+    prepared: PreparedRequest,
     has_len: u64,
     length: u64,
     over: bool,
@@ -35,6 +133,7 @@ impl ReqMemo {
             epoch: 0,
             block: Vec::new(),
             fields: Vec::new(),
+            prepared: PreparedRequest::default(),
             has_len: 0,
             length: 0,
             over: false,
@@ -46,7 +145,13 @@ impl ReqMemo {
         self.live && self.epoch == epoch && self.block == block
     }
 
-    pub(crate) fn store(&mut self, epoch: u64, block: &[u8], decoded: &Decoded) {
+    pub(crate) fn store(
+        &mut self,
+        epoch: u64,
+        block: &[u8],
+        decoded: &Decoded,
+        default_scheme: &str,
+    ) {
         self.live = false;
         self.block.clear();
         self.block.extend_from_slice(block);
@@ -63,12 +168,17 @@ impl ReqMemo {
             self.fields.clear();
         } else {
             copy_field_list(&mut self.fields, &decoded.fields);
+            self.prepared.build(&decoded.fields, default_scheme);
         }
         self.live = true;
     }
 
     pub(crate) fn fields(&self) -> &[(Vec<u8>, Vec<u8>)] {
         &self.fields
+    }
+
+    pub(crate) fn fill_request(&self, dst: &mut Request, stream_id: u64, body: Vec<u8>) {
+        self.prepared.fill(dst, stream_id, body);
     }
 
     pub(crate) fn has_len(&self) -> u64 {
@@ -111,11 +221,19 @@ struct RespSlot {
     append_date: bool,
     send_len: bool,
     status: u16,
-    len_txt: Vec<u8>,
+    content_len: usize,
     extras: Vec<(Vec<u8>, Vec<u8>)>,
     /// Encoded fields except the `Date` this host appends. A faulting
     /// shape stores the whole `:status 500` block here instead.
     block: Vec<u8>,
+}
+
+/// Prepared response slot ready to emit directly or copy into a stream buffer.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PreparedResp {
+    idx: usize,
+    pub(crate) fault: bool,
+    pub(crate) block_len: usize,
 }
 
 /// Encoded response blocks, one per field shape. `Date` is shared.
@@ -123,6 +241,7 @@ struct RespSlot {
 pub(crate) struct RespMemos {
     slots: [RespSlot; RESP_SLOTS],
     clock: usize,
+    last_hit: usize,
     date_txt: Vec<u8>,
     date_rep: Vec<u8>,
 }
@@ -132,6 +251,7 @@ impl RespMemos {
         Self {
             slots: Default::default(),
             clock: 0,
+            last_hit: 0,
             date_txt: Vec::new(),
             date_rep: Vec::new(),
         }
@@ -140,17 +260,7 @@ impl RespMemos {
     /// Write the header block `queue_response` would encode for these
     /// fields. The bool is the semantic fault: the block is then
     /// `:status 500` and the caller sends no body.
-    pub(crate) fn write(
-        &mut self,
-        out: &mut Vec<u8>,
-        status: u16,
-        headers: &[Header],
-        content_len: usize,
-    ) -> bool {
-        let date = current_date();
-        self.write_dated(out, status, headers, content_len, &date)
-    }
-
+    #[cfg(test)]
     pub(crate) fn write_dated(
         &mut self,
         out: &mut Vec<u8>,
@@ -159,40 +269,71 @@ impl RespMemos {
         content_len: usize,
         date: &[u8],
     ) -> bool {
-        if let Some(idx) = self.find(status, headers, content_len) {
-            return self.replay(out, idx, date);
-        }
-        self.miss(out, status, headers, content_len, date)
-    }
-
-    fn find(&self, status: u16, headers: &[Header], content_len: usize) -> Option<usize> {
-        self.slots
-            .iter()
-            .position(|slot| slot_matches(slot, status, headers, content_len))
-    }
-
-    fn replay(&mut self, out: &mut Vec<u8>, idx: usize, date: &[u8]) -> bool {
-        let append = self.slots[idx].append_date;
-        if append && self.date_txt.as_slice() != date {
-            self.remember_date(date);
-        }
-        let fault = self.slots[idx].fault;
+        let prep = self.prepare_dated(status, headers, content_len, date);
         out.clear();
-        out.extend_from_slice(&self.slots[idx].block);
-        if append {
-            out.extend_from_slice(&self.date_rep);
-        }
-        fault
+        self.append_prepared(out, prep);
+        prep.fault
     }
 
-    fn miss(
+    /// Look up or encode the response block for these fields using `date`.
+    pub(crate) fn prepare_dated(
         &mut self,
-        out: &mut Vec<u8>,
         status: u16,
         headers: &[Header],
         content_len: usize,
         date: &[u8],
-    ) -> bool {
+    ) -> PreparedResp {
+        if let Some(idx) = self.find(status, headers, content_len) {
+            self.last_hit = idx;
+            let append = self.slots[idx].append_date;
+            if append && self.date_txt.as_slice() != date {
+                self.remember_date(date);
+            }
+            let slot = &self.slots[idx];
+            let block_len = slot.block.len()
+                + if !slot.fault && append {
+                    self.date_rep.len()
+                } else {
+                    0
+                };
+            return PreparedResp {
+                idx,
+                fault: slot.fault,
+                block_len,
+            };
+        }
+        self.miss(status, headers, content_len, date)
+    }
+
+    /// Append the prepared response block bytes into `out`.
+    pub(crate) fn append_prepared(&self, out: &mut Vec<u8>, prep: PreparedResp) {
+        let slot = &self.slots[prep.idx];
+        out.extend_from_slice(&slot.block);
+        if !slot.fault && slot.append_date {
+            out.extend_from_slice(&self.date_rep);
+        }
+    }
+
+    fn find(&self, status: u16, headers: &[Header], content_len: usize) -> Option<usize> {
+        if slot_matches(&self.slots[self.last_hit], status, headers, content_len) {
+            return Some(self.last_hit);
+        }
+        self.slots
+            .iter()
+            .enumerate()
+            .find(|&(idx, slot)| {
+                idx != self.last_hit && slot_matches(slot, status, headers, content_len)
+            })
+            .map(|(idx, _)| idx)
+    }
+
+    fn miss(
+        &mut self,
+        status: u16,
+        headers: &[Header],
+        content_len: usize,
+        date: &[u8],
+    ) -> PreparedResp {
         let built = build_fields(status, headers, content_len, date);
         let fault = response_fault(&built.fields);
         let idx = self.place(status, headers, content_len);
@@ -201,8 +342,7 @@ impl RespMemos {
             slot.live = false;
             slot.status = status;
             slot.send_len = built.send_len;
-            slot.len_txt.clear();
-            slot.len_txt.extend_from_slice(&built.len_txt);
+            slot.content_len = content_len;
             copy_field_list(&mut slot.extras, &built.extras);
             slot.block.clear();
             if fault {
@@ -224,20 +364,35 @@ impl RespMemos {
             debug_assert_eq!(built.fields[built.fields.len() - 1].0, b"date");
             self.remember_date(value);
         }
-        out.clear();
-        out.extend_from_slice(&self.slots[idx].block);
-        if !fault && built.append_date {
-            out.extend_from_slice(&self.date_rep);
-        }
-        debug_assert_eq!(
-            *out,
-            if fault {
-                headers::encode(&[(b":status".to_vec(), b"500".to_vec())])
+        self.last_hit = idx;
+        let slot = &self.slots[idx];
+        let block_len = slot.block.len()
+            + if !slot.fault && slot.append_date {
+                self.date_rep.len()
             } else {
-                headers::encode(&built.fields)
+                0
+            };
+        #[cfg(debug_assertions)]
+        {
+            let mut check = Vec::with_capacity(block_len);
+            check.extend_from_slice(&slot.block);
+            if !slot.fault && slot.append_date {
+                check.extend_from_slice(&self.date_rep);
             }
-        );
-        fault
+            debug_assert_eq!(
+                check,
+                if fault {
+                    headers::encode(&[(b":status".to_vec(), b"500".to_vec())])
+                } else {
+                    headers::encode(&built.fields)
+                }
+            );
+        }
+        PreparedResp {
+            idx,
+            fault,
+            block_len,
+        }
     }
 
     fn place(&mut self, status: u16, headers: &[Header], content_len: usize) -> usize {
@@ -266,7 +421,6 @@ impl RespMemos {
 struct Built {
     fields: Vec<(Vec<u8>, Vec<u8>)>,
     extras: Vec<(Vec<u8>, Vec<u8>)>,
-    len_txt: Vec<u8>,
     send_len: bool,
     append_date: bool,
 }
@@ -288,23 +442,17 @@ fn build_fields(status: u16, headers: &[Header], content_len: usize, date: &[u8]
         fields.push((name, value));
     }
     let send_len =
-        status != 204 && status != 304 && !fields.iter().any(|(name, _)| name == b"content-length");
-    let len_txt = if send_len {
-        decimal(content_len)
-    } else {
-        Vec::new()
-    };
+        status != 204 && status != 304 && !extras.iter().any(|(name, _)| name == b"content-length");
     if send_len {
-        fields.push((b"content-length".to_vec(), len_txt.clone()));
+        fields.push((b"content-length".to_vec(), decimal(content_len)));
     }
-    let append_date = !fields.iter().any(|(name, _)| name == b"date");
+    let append_date = !extras.iter().any(|(name, _)| name == b"date");
     if append_date {
         fields.push((b"date".to_vec(), date.to_vec()));
     }
     Built {
         fields,
         extras,
-        len_txt,
         send_len,
         append_date,
     }
@@ -325,36 +473,27 @@ fn response_fault(fields: &[(Vec<u8>, Vec<u8>)]) -> bool {
 }
 
 fn slot_matches(slot: &RespSlot, status: u16, headers: &[Header], content_len: usize) -> bool {
-    slot.live
-        && slot.status == status
-        && slot.send_len == sends_len(status, headers)
-        && (!slot.send_len || dec_eq(&slot.len_txt, content_len))
-        && extras_eq(&slot.extras, headers)
-}
-
-fn sends_len(status: u16, headers: &[Header]) -> bool {
-    status != 204
-        && status != 304
-        && !headers.iter().any(|header| {
-            !drop_hop_header(&header.name) && header.name.eq_ignore_ascii_case("content-length")
-        })
-}
-
-fn extras_eq(extras: &[(Vec<u8>, Vec<u8>)], headers: &[Header]) -> bool {
+    if !slot.live || slot.status != status || (slot.send_len && slot.content_len != content_len) {
+        return false;
+    }
     let mut seen = 0usize;
+    let mut has_len = false;
     for header in headers {
         if drop_hop_header(&header.name) || header.name.eq_ignore_ascii_case(":status") {
             continue;
         }
-        let Some((name, value)) = extras.get(seen) else {
+        let Some((name, value)) = slot.extras.get(seen) else {
             return false;
         };
         if !eq_lower(&header.name, name) || header.value.as_bytes() != value.as_slice() {
             return false;
         }
+        if name.as_slice() == b"content-length" {
+            has_len = true;
+        }
         seen += 1;
     }
-    seen == extras.len()
+    seen == slot.extras.len() && slot.send_len == (status != 204 && status != 304 && !has_len)
 }
 
 fn eq_lower(name: &str, lower: &[u8]) -> bool {
@@ -364,20 +503,6 @@ fn eq_lower(name: &str, lower: &[u8]) -> bool {
             .iter()
             .zip(lower)
             .all(|(byte, stored)| byte.to_ascii_lowercase() == *stored)
-}
-
-fn dec_eq(stored: &[u8], mut n: usize) -> bool {
-    let mut buf = [0u8; 24];
-    let mut i = buf.len();
-    loop {
-        i -= 1;
-        buf[i] = b'0' + (n % 10) as u8;
-        n /= 10;
-        if n == 0 {
-            break;
-        }
-    }
-    stored == &buf[i..]
 }
 
 fn decimal(n: usize) -> Vec<u8> {
@@ -395,7 +520,7 @@ fn decimal(n: usize) -> Vec<u8> {
     buf[i..].to_vec()
 }
 
-fn current_date() -> [u8; 29] {
+pub(crate) fn current_date() -> [u8; 29] {
     let mut date = [0u8; 29];
     with_imf_fixdate(|text| {
         let bytes = text.as_bytes();
