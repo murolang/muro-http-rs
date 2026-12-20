@@ -69,6 +69,12 @@ struct Stream {
     resp_block_off: usize,
     resp_body: Vec<u8>,
     resp_body_off: usize,
+    /// The fast path sent the end of the response during the current
+    /// input, closing the stream before later frames of that input
+    /// were parsed. Until the input ends, received frames see the
+    /// stream as half-closed (remote), as when responses waited for
+    /// `pump`.
+    closed_early: bool,
 }
 
 impl Stream {
@@ -102,6 +108,7 @@ impl Stream {
             resp_block_off: 0,
             resp_body: Vec::new(),
             resp_body_off: 0,
+            closed_early: false,
         }
     }
 
@@ -183,6 +190,14 @@ pub struct Connection<H> {
     /// them during this input is removed before the input returns, as
     /// when every response waited for `pump`.
     reset_in_input: Vec<u64>,
+    /// Stream ids whose slot was freed after the fast path closed them
+    /// during the current input.
+    freed_in_input: Vec<(u64, i64)>,
+    /// Stream ids for which RST_STREAM was written during the current
+    /// input.
+    rst_emitted_in_input: Vec<u64>,
+    /// Slots marked `closed_early` during the current input.
+    closed_early_slots: Vec<usize>,
     req_scratch: Request,
     batch_date: Option<[u8; 29]>,
     max_streams: i32,
@@ -237,6 +252,9 @@ impl<H: Handler> Connection<H> {
             live_slots: 0,
             pending_responses: 0,
             reset_in_input: Vec::new(),
+            freed_in_input: Vec::new(),
+            rst_emitted_in_input: Vec::new(),
+            closed_early_slots: Vec::new(),
             req_scratch: Request {
                 method: String::new(),
                 target: String::new(),
@@ -328,6 +346,7 @@ impl<H: Handler> Connection<H> {
         // written, as when every response waited for `pump`.
         let out_before = self.out.len();
         self.reset_in_input.clear();
+        self.begin_input_records();
         let rc = self.process_in();
         if rc.is_err() && !self.goaway {
             self.goaway_code(err_word(ErrCode::internalError));
@@ -604,6 +623,21 @@ impl<H: Handler> Connection<H> {
                 Recv::Ok => {}
             }
             let Some(i) = self.find_stream(sid) else {
+                // The slot was freed after the fast path closed the
+                // stream in this input. Check the window as main did
+                // while it still kept the record.
+                if let Some(k) = self.freed_in_input.iter().position(|&(id, _)| id == sid)
+                    && self.closed_early_unreset(sid)
+                {
+                    match wu_result(sid, self.freed_in_input[k].1, incr) {
+                        Wu::Ok(w) => self.freed_in_input[k].1 = w,
+                        Wu::Conn(code) => {
+                            self.goaway_code(code);
+                            return Err(());
+                        }
+                        Wu::Stream(code) => self.emit_rst(sid, code),
+                    }
+                }
                 return Ok(());
             };
             match wu_result(sid, self.streams[i].send_win, incr) {
@@ -767,6 +801,14 @@ impl<H: Handler> Connection<H> {
 
     fn on_cont(&mut self, flags: u64, sid: u64, p: &[u8]) -> Result<(), ()> {
         let Some(i) = self.find_stream(sid) else {
+            // A HEADERS block that was a stream error on a stream
+            // closed earlier in this input has no slot. Its
+            // CONTINUATION frames are discarded, as when the record
+            // was kept and the block marked dropped.
+            if self.expect == sid && sid != 0 {
+                let _ = (flags, p);
+                return Ok(());
+            }
             self.goaway_code(err_word(ErrCode::protocolError));
             return Err(());
         };
@@ -1257,6 +1299,7 @@ impl<H: Handler> Connection<H> {
                 if no_body {
                     if self.streams[i].st == StreamState::ssClosed {
                         self.batch_completed += 1;
+                        self.mark_closed_early(i);
                     }
                     self.finish_slot_if_done(i);
                     return;
@@ -1290,6 +1333,7 @@ impl<H: Handler> Connection<H> {
                             recycle_body(body);
                             if self.streams[i].st == StreamState::ssClosed {
                                 self.batch_completed += 1;
+                                self.mark_closed_early(i);
                             }
                             self.finish_slot_if_done(i);
                             return;
@@ -1550,6 +1594,13 @@ impl<H: Handler> Connection<H> {
             && !self.streams[i].block_drop
             && self.streams[i].hdr.is_empty()
         {
+            if self.streams[i].closed_early {
+                let sid = self.streams[i].id;
+                let win = self.streams[i].send_win;
+                if !self.freed_in_input.iter().any(|&(id, _)| id == sid) {
+                    self.freed_in_input.push((sid, win));
+                }
+            }
             self.free_slot(i);
         }
     }
@@ -1617,6 +1668,8 @@ impl<H: Handler> Connection<H> {
     fn refuse_new_missing(&mut self, sid: u64, ev: Event) -> Recv {
         let st = if sid > self.last_sid {
             h2::ssIdle()
+        } else if self.closed_early_unreset(sid) {
+            h2::ssHalfClosedRemote()
         } else {
             h2::ssClosed()
         };
@@ -1640,7 +1693,10 @@ impl<H: Handler> Connection<H> {
         let Some(ev) = recv_event(ty, flags, sid) else {
             return Recv::Ok;
         };
-        let st = self.streams[i].st;
+        let mut st = self.streams[i].st;
+        if st == StreamState::ssClosed && self.closed_early_unreset(sid) {
+            st = h2::ssHalfClosedRemote();
+        }
         let f = h2::fault(st, ev);
         if f == Fault::fNone {
             self.set_stream_state(i, h2::next(st, ev));
@@ -1661,13 +1717,16 @@ impl<H: Handler> Connection<H> {
             return Recv::Ok;
         };
         let found = self.find_stream(sid);
-        let st = if let Some(i) = found {
+        let mut st = if let Some(i) = found {
             self.streams[i].st
         } else if sid > self.last_sid {
             h2::ssIdle()
         } else {
             h2::ssClosed()
         };
+        if st == StreamState::ssClosed && self.closed_early_unreset(sid) {
+            st = h2::ssHalfClosedRemote();
+        }
         let f = h2::fault(st, ev);
         if f == Fault::fNone {
             if let Some(i) = found {
@@ -1760,6 +1819,36 @@ impl<H: Handler> Connection<H> {
         self.emit_rst(sid, code);
     }
 
+    fn mark_closed_early(&mut self, i: usize) {
+        if !self.streams[i].closed_early {
+            self.streams[i].closed_early = true;
+            self.closed_early_slots.push(i);
+        }
+    }
+
+    fn begin_input_records(&mut self) {
+        for i in self.closed_early_slots.drain(..) {
+            self.streams[i].closed_early = false;
+        }
+        self.freed_in_input.clear();
+        self.rst_emitted_in_input.clear();
+    }
+
+    /// True when `sid` was closed by the fast path during this input
+    /// and has not been reset since, so it is still half-closed
+    /// (remote) from the point of view of frames parsed after it.
+    fn closed_early_unreset(&self, sid: u64) -> bool {
+        if self.reset_in_input.contains(&sid) {
+            return false;
+        }
+        if let Some(i) = self.find_stream(sid) {
+            let s = &self.streams[i];
+            s.closed_early && !s.rst_sent && !s.rst_recv
+        } else {
+            self.freed_in_input.iter().any(|&(id, _)| id == sid)
+        }
+    }
+
     fn note_reset(&mut self, sid: u64) {
         if !self.reset_in_input.contains(&sid) {
             self.reset_in_input.push(sid);
@@ -1768,6 +1857,13 @@ impl<H: Handler> Connection<H> {
 
     fn emit_rst(&mut self, sid: u64, code: u64) {
         self.note_reset(sid);
+        // A stream reset earlier in this input is closed, and main,
+        // which kept its record until the end of the input, did not
+        // write a second RST_STREAM for it.
+        if self.rst_emitted_in_input.contains(&sid) {
+            return;
+        }
+        self.rst_emitted_in_input.push(sid);
         let p = (code as u32).to_be_bytes();
         self.put_frame(4, typ(FrameType::ftRstStream), 0, sid, &p);
     }
@@ -2411,5 +2507,141 @@ mod tests {
         let _ = c.take_out();
         assert!(c.input(&frame(3, 0, 1, &8u32.to_be_bytes())).is_ok());
         assert_eq!(c.pending_responses, 0);
+    }
+
+    fn rst_count_on(buf: &[u8], sid: u32) -> usize {
+        frames(buf)
+            .iter()
+            .filter(|(ty, _, s, _)| *ty == 3 && *s == sid)
+            .count()
+    }
+
+    fn response_count_on(buf: &[u8], sid: u32) -> usize {
+        frames(buf)
+            .iter()
+            .filter(|(ty, _, s, _)| (*ty == 0 || *ty == 1) && *s == sid)
+            .count()
+    }
+
+    fn goaway_count(buf: &[u8]) -> usize {
+        frames(buf).iter().filter(|(ty, _, _, _)| *ty == 7).count()
+    }
+
+    /// A second HEADERS frame on a stream whose response was framed
+    /// earlier in the same input is a stream error, as when responses
+    /// waited for pump. The connection stays open.
+    #[test]
+    fn second_headers_in_the_same_input_is_a_stream_error() {
+        let blk = get_block();
+        for second in [0x05u64, 0x04u64] {
+            let mut c = connection();
+            let mut w = startup();
+            w.extend(frame(1, 0x05, 1, &blk));
+            w.extend(frame(1, second, 1, &blk));
+            w.extend(frame(1, 0x05, 3, &blk));
+            assert!(c.input(&w).is_ok());
+            assert!(!c.is_closing());
+            let out = c.pending();
+            assert_eq!(goaway_count(out), 0);
+            assert_eq!(rst_count_on(out, 1), 1);
+            assert_eq!(response_count_on(out, 1), 0);
+            assert_eq!(response_count_on(out, 3), 2);
+        }
+        // Request ended by DATA, then a second HEADERS frame.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x04, 1, &blk));
+        w.extend(frame(0, 0x01, 1, b"abc"));
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(1, 0x05, 3, &blk));
+        assert!(c.input(&w).is_ok());
+        let out = c.pending();
+        assert_eq!(goaway_count(out), 0);
+        assert_eq!(rst_count_on(out, 1), 1);
+        assert_eq!(response_count_on(out, 3), 2);
+        // A second HEADERS frame split over CONTINUATION.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(1, 0x01, 1, &blk[..2]));
+        w.extend(frame(9, 0x04, 1, &blk[2..]));
+        w.extend(frame(1, 0x05, 3, &blk));
+        assert!(c.input(&w).is_ok());
+        let out = c.pending();
+        assert_eq!(goaway_count(out), 0);
+        assert_eq!(rst_count_on(out, 1), 1);
+        assert_eq!(response_count_on(out, 3), 2);
+        // A third HEADERS frame finds the stream closed by the reset.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(1, 0x05, 1, &blk));
+        assert!(c.input(&w).is_err());
+        let out = c.pending();
+        assert_eq!(goaway_count(out), 1);
+        assert_eq!(rst_count_on(out, 1), 1);
+    }
+
+    /// Repeated illegal DATA on a stream reset earlier in the same input
+    /// gets one RST_STREAM, as when the stream record stayed until pump.
+    #[test]
+    fn repeated_illegal_data_in_the_same_input_resets_once() {
+        let blk = get_block();
+        let rst = 8u32.to_be_bytes();
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        for _ in 0..3 {
+            w.extend(frame(0, 0x00, 1, b"zz"));
+        }
+        w.extend(frame(1, 0x05, 3, &blk));
+        assert!(c.input(&w).is_ok());
+        let out = c.pending();
+        assert_eq!(rst_count_on(out, 1), 1);
+        assert_eq!(response_count_on(out, 1), 0);
+        assert_eq!(response_count_on(out, 3), 2);
+        // Empty DATA frames.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(0, 0x00, 1, b""));
+        w.extend(frame(0, 0x00, 1, b""));
+        assert!(c.input(&w).is_ok());
+        assert_eq!(rst_count_on(c.pending(), 1), 1);
+        // Peer RST_STREAM, then DATA twice.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(3, 0, 1, &rst));
+        w.extend(frame(0, 0x00, 1, b"zz"));
+        w.extend(frame(0, 0x00, 1, b"zz"));
+        assert!(c.input(&w).is_ok());
+        assert_eq!(rst_count_on(c.pending(), 1), 1);
+        // WINDOW_UPDATE with a zero increment, twice.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(8, 0, 1, &0u32.to_be_bytes()));
+        w.extend(frame(8, 0, 1, &0u32.to_be_bytes()));
+        assert!(c.input(&w).is_ok());
+        assert_eq!(rst_count_on(c.pending(), 1), 1);
+    }
+
+    /// A WINDOW_UPDATE that overflows the send window of a stream closed
+    /// earlier in the same input is still a stream error.
+    #[test]
+    fn window_overflow_in_the_same_input_is_a_stream_error() {
+        let blk = get_block();
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &blk));
+        w.extend(frame(8, 0, 1, &0x7fffffffu32.to_be_bytes()));
+        w.extend(frame(1, 0x05, 3, &blk));
+        assert!(c.input(&w).is_ok());
+        let out = c.pending();
+        assert_eq!(rst_count_on(out, 1), 1);
+        assert_eq!(response_count_on(out, 1), 0);
+        assert_eq!(response_count_on(out, 3), 2);
     }
 }
