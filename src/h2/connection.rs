@@ -571,9 +571,19 @@ impl<H: Handler> Connection<H> {
             } else if sid != 0 {
                 self.emit_rst(sid, code);
             }
-            if headers && let Some(i) = self.find_stream(sid) {
-                self.streams[i].block_drop = true;
-                return self.take_hdr_frag(i, flags, payload, true);
+            if headers {
+                // The slot may have been freed after the fast path
+                // closed the stream in this input. The block still has
+                // to be decoded so the HPACK table stays in step.
+                let slot = match self.find_stream(sid) {
+                    Some(i) => Some(i),
+                    None if sid != 0 => self.revive_dropped_block(sid),
+                    None => None,
+                };
+                if let Some(i) = slot {
+                    self.streams[i].block_drop = true;
+                    return self.take_hdr_frag(i, flags, payload, true);
+                }
             }
             return Ok(());
         }
@@ -765,7 +775,17 @@ impl<H: Handler> Connection<H> {
             match self.refuse_new_missing(sid, ev) {
                 Recv::Ok => {}
                 Recv::Conn => return Err(()),
-                Recv::Stream => return Ok(()),
+                Recv::Stream => {
+                    // The slot was freed after the fast path closed the
+                    // stream in this input. Decode the block anyway so
+                    // the HPACK table stays in step, as main did while
+                    // it still kept the record.
+                    let Some(i) = self.revive_dropped_block(sid) else {
+                        return Ok(());
+                    };
+                    self.streams[i].block_drop = true;
+                    return self.take_hdr_frag(i, flags, p, true);
+                }
             }
             #[cfg(debug_assertions)]
             debug_assert_eq!(self.active_streams, self.count_active());
@@ -801,14 +821,6 @@ impl<H: Handler> Connection<H> {
 
     fn on_cont(&mut self, flags: u64, sid: u64, p: &[u8]) -> Result<(), ()> {
         let Some(i) = self.find_stream(sid) else {
-            // A HEADERS block that was a stream error on a stream
-            // closed earlier in this input has no slot. Its
-            // CONTINUATION frames are discarded, as when the record
-            // was kept and the block marked dropped.
-            if self.expect == sid && sid != 0 {
-                let _ = (flags, p);
-                return Ok(());
-            }
             self.goaway_code(err_word(ErrCode::protocolError));
             return Err(());
         };
@@ -1801,6 +1813,20 @@ impl<H: Handler> Connection<H> {
         Some(self.streams.len() - 1)
     }
 
+    /// Give a stream whose slot was freed after the fast path closed it
+    /// a closed record again, so a header block that is a stream error
+    /// on it is collected and decoded (and dropped) like any other.
+    fn revive_dropped_block(&mut self, sid: u64) -> Option<usize> {
+        let i = self.alloc_stream(sid)?;
+        self.set_stream_state(i, h2::ssClosed());
+        self.streams[i].rst_sent = true;
+        self.streams[i].headers_done = true;
+        if let Some(&(_, win)) = self.freed_in_input.iter().find(|&&(id, _)| id == sid) {
+            self.streams[i].send_win = win;
+        }
+        Some(i)
+    }
+
     fn stream_rst(&mut self, i: usize, code: u64) {
         if !self.streams[i].used || self.streams[i].rst_sent || self.goaway {
             return;
@@ -2643,5 +2669,120 @@ mod tests {
         assert_eq!(rst_count_on(out, 1), 1);
         assert_eq!(response_count_on(out, 1), 0);
         assert_eq!(response_count_on(out, 3), 2);
+    }
+
+    /// Request block that inserts `x-a: 1` into the dynamic table
+    /// (literal with incremental indexing, new name).
+    fn insert_block() -> Vec<u8> {
+        let mut b = vec![0x82, 0x86, 0x84, 0x40, 0x03];
+        b.extend_from_slice(b"x-a");
+        b.extend_from_slice(&[0x01, b'1']);
+        b
+    }
+
+    /// Request block that refers to dynamic index 62, the newest entry.
+    fn indexed_block() -> Vec<u8> {
+        vec![0x82, 0x86, 0x84, 0xbe]
+    }
+
+    fn goaway_codes(buf: &[u8]) -> Vec<u32> {
+        frames(buf)
+            .iter()
+            .filter(|(ty, _, _, _)| *ty == 7)
+            .map(|(_, _, _, p)| u32::from_be_bytes(p[4..8].try_into().unwrap()))
+            .collect()
+    }
+
+    /// A second HEADERS frame on a stream closed by the fast path earlier
+    /// in the same input is a stream error, but its header block is still
+    /// decoded, so a later request can use the dynamic entry it inserted.
+    #[test]
+    fn second_headers_on_fast_path_closed_stream_updates_the_hpack_table() {
+        for second in [0x05u64, 0x04u64] {
+            let mut c = connection();
+            let mut w = startup();
+            w.extend(frame(1, 0x05, 1, &get_block()));
+            w.extend(frame(1, second, 1, &insert_block()));
+            w.extend(frame(1, 0x05, 3, &indexed_block()));
+            assert!(c.input(&w).is_ok(), "flags {second:#x}");
+            let out = c.pending();
+            assert_eq!(goaway_codes(out), Vec::<u32>::new(), "flags {second:#x}");
+            assert_eq!(rst_count_on(out, 1), 1);
+            assert_eq!(response_count_on(out, 1), 0);
+            assert_eq!(response_count_on(out, 3), 2);
+        }
+        // The same second block sent with the PRIORITY flag and a
+        // self-dependency, which is a stream error at the frame level.
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &get_block()));
+        let mut p = vec![0, 0, 0, 1, 0];
+        p.extend(insert_block());
+        w.extend(frame(1, 0x25, 1, &p));
+        w.extend(frame(1, 0x05, 3, &indexed_block()));
+        assert!(c.input(&w).is_ok());
+        let out = c.pending();
+        assert_eq!(goaway_codes(out), Vec::<u32>::new());
+        assert_eq!(rst_count_on(out, 1), 1);
+        assert_eq!(response_count_on(out, 3), 2);
+    }
+
+    /// The same holds when the second header block is split across a
+    /// CONTINUATION frame, including when the CONTINUATION arrives in a
+    /// later input.
+    #[test]
+    fn second_headers_split_over_continuation_updates_the_hpack_table() {
+        let insert = insert_block();
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &get_block()));
+        w.extend(frame(1, 0x01, 1, &insert[..3]));
+        w.extend(frame(9, 0x04, 1, &insert[3..]));
+        w.extend(frame(1, 0x05, 3, &indexed_block()));
+        assert!(c.input(&w).is_ok());
+        let out = c.pending();
+        assert_eq!(goaway_codes(out), Vec::<u32>::new());
+        assert_eq!(rst_count_on(out, 1), 1);
+        assert_eq!(response_count_on(out, 3), 2);
+
+        let mut c = connection();
+        let mut w = startup();
+        w.extend(frame(1, 0x05, 1, &get_block()));
+        w.extend(frame(1, 0x01, 1, &insert));
+        assert!(c.input(&w).is_ok());
+        let _ = c.take_out();
+        let mut more = frame(9, 0x04, 1, &[]);
+        more.extend(frame(1, 0x05, 3, &indexed_block()));
+        assert!(c.input(&more).is_ok());
+        let out = c.pending();
+        assert_eq!(goaway_codes(out), Vec::<u32>::new());
+        assert_eq!(response_count_on(out, 3), 2);
+    }
+
+    /// Invalid HPACK in the second HEADERS frame on a stream closed by
+    /// the fast path, or in its CONTINUATION, is a connection error of
+    /// type COMPRESSION_ERROR, and stream 3 is not served.
+    #[test]
+    fn invalid_hpack_on_fast_path_closed_stream_is_a_compression_error() {
+        let bad = vec![0x82, 0x86, 0x84, 0x80];
+        let mut selfdep = vec![0, 0, 0, 1, 0];
+        selfdep.extend_from_slice(&bad);
+        let cases = [
+            frame(1, 0x05, 1, &bad),
+            [frame(1, 0x01, 1, &bad[..2]), frame(9, 0x04, 1, &bad[2..])].concat(),
+            frame(1, 0x25, 1, &selfdep),
+        ];
+        for second in cases {
+            let mut c = connection();
+            let mut w = startup();
+            w.extend(frame(1, 0x05, 1, &get_block()));
+            w.extend(second);
+            w.extend(frame(1, 0x05, 3, &get_block()));
+            assert!(c.input(&w).is_err());
+            assert!(c.is_closing());
+            let out = c.pending();
+            assert_eq!(goaway_codes(out), vec![9]);
+            assert_eq!(response_count_on(out, 3), 0);
+        }
     }
 }
