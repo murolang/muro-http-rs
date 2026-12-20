@@ -35,6 +35,10 @@ impl ServerTls {
         certs: Vec<CertificateDer<'static>>,
         key: PrivateKeyDer<'static>,
     ) -> io::Result<Self> {
+        // `builder()` still installs the process-default provider selected
+        // by crate features. `builder_with_provider` would make that choice
+        // here, and the helper it replaced is not public.
+        #[allow(deprecated)]
         let cfg = ServerConfig::builder()
             .with_no_client_auth()
             .with_single_cert(certs, key)

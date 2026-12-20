@@ -4,12 +4,12 @@
 //! books. This module keeps buffers, the stream table, and the write
 //! queue, following `c/host_h2.c` of muro-http.
 
-use crate::date::imf_fixdate;
 use crate::h2::err_word;
 use crate::h2::headers::{self, MAX_HEADER_LIST_SIZE, Table};
+use crate::h2::memo::{self, ReqMemo, RespMemos};
 use crate::handler::{
-    Handler, Header, Request, drop_hop_header, pooled_copy, pooled_from_bytes, recycle_body,
-    recycle_headers, recycle_request, recycle_response, recycle_string, take_headers,
+    Handler, Header, Request, pooled_copy, pooled_from_bytes, recycle_body, recycle_headers,
+    recycle_request, recycle_response, recycle_string, take_headers,
 };
 use crate::muro_rt::{muro__slice, muro__slice_of, muro__slice_sub};
 use crate::protocol::h2::{
@@ -22,6 +22,11 @@ const TABLE_SIZE: u64 = 4096;
 const CONN_WU: u64 = 1_048_576;
 const IN_MAX: usize = 256 * 1024;
 const HDR_MAX: usize = 65_536;
+/// Field lists kept after a stream drops its own, so the next request
+/// reuses the name and value buffers. Bounded like the header pool.
+const FIELD_SHELLS: usize = 32;
+const BLOCK_POOL_MAX: usize = 256;
+const HDR_POOL_MAX: usize = 32;
 pub const DEFAULT_STREAMS: i32 = 100;
 pub const MAX_STREAMS: i32 = 256;
 const DEFAULT_MAX_BODY: u64 = 8_388_608;
@@ -155,7 +160,17 @@ pub struct Connection<H> {
     send_conn: i64,
     recv_conn: i64,
     dec: Table,
+    /// Last request block that did not change `dec`. The same octets at
+    /// the same table generation are the same fields and the same verdict.
+    req_memo: ReqMemo,
+    resp_memos: RespMemos,
+    field_shells: Vec<Vec<(Vec<u8>, Vec<u8>)>>,
+    block_pool: Vec<Vec<u8>>,
+    hdr_pool: Vec<Vec<u8>>,
     streams: Vec<Stream>,
+    /// Stream id of each slot, or 0 when the slot is free. Lookups read
+    /// this instead of the stream records, which hold the header buffers.
+    live_id: Vec<u64>,
     max_streams: i32,
     inp: Vec<u8>,
     out: Vec<u8>,
@@ -195,7 +210,13 @@ impl<H: Handler> Connection<H> {
             send_conn: h2sem::defaultWindow(),
             recv_conn: h2sem::defaultWindow(),
             dec: Table::new(TABLE_SIZE),
+            req_memo: ReqMemo::new(),
+            resp_memos: RespMemos::new(),
+            field_shells: Vec::new(),
+            block_pool: Vec::new(),
+            hdr_pool: Vec::new(),
             streams: Vec::new(),
+            live_id: Vec::new(),
             max_streams,
             inp: Vec::new(),
             out: Vec::new(),
@@ -659,6 +680,11 @@ impl<H: Handler> Connection<H> {
             self.goaway_code(err_word(ErrCode::enhanceYourCalm));
             return Err(());
         }
+        if self.streams[i].hdr.capacity() == 0
+            && let Some(buf) = self.hdr_pool.pop()
+        {
+            self.streams[i].hdr = buf;
+        }
         self.streams[i].hdr.extend_from_slice(frag);
         if flags & h2::flagEndHeaders() != 0 {
             self.finish_block(i)
@@ -670,23 +696,31 @@ impl<H: Handler> Connection<H> {
     fn finish_block(&mut self, i: usize) -> Result<(), ()> {
         let drop = self.streams[i].block_drop || self.streams[i].rst_sent;
         let trailer = self.streams[i].headers_done && !drop;
-        let blk = self.streams[i].hdr.clone();
-        if trailer && !self.streams[i].hdr_es {
+        let mut blk = std::mem::take(&mut self.streams[i].hdr);
+        let rc = if trailer && !self.streams[i].hdr_es {
             let rc = self.decode_block(i, &blk, true, true);
-            self.streams[i].hdr.clear();
             if rc.is_err() || self.goaway || self.streams[i].rst_sent {
-                return rc;
+                rc
+            } else {
+                self.stream_rst(i, err_word(ErrCode::protocolError));
+                Ok(())
             }
-            self.stream_rst(i, err_word(ErrCode::protocolError));
-            return Ok(());
-        }
-        let keep = !drop;
-        let rc = self.decode_block(i, &blk, trailer, keep);
-        self.streams[i].hdr.clear();
-        self.streams[i].block_drop = false;
-        if rc.is_err() || self.goaway || self.streams[i].rst_sent || drop {
-            return rc;
-        }
+        } else {
+            let keep = !drop;
+            let rc = self.decode_block(i, &blk, trailer, keep);
+            self.streams[i].block_drop = false;
+            if rc.is_err() || self.goaway || self.streams[i].rst_sent || drop {
+                rc
+            } else {
+                self.finish_request(i)
+            }
+        };
+        blk.clear();
+        self.keep_hdr(blk);
+        rc
+    }
+
+    fn finish_request(&mut self, i: usize) -> Result<(), ()> {
         if self.streams[i].hdr_es {
             self.streams[i].end_recv = true;
             let fin = h2sem::finishStream(
@@ -707,11 +741,21 @@ impl<H: Handler> Connection<H> {
     }
 
     fn decode_block(&mut self, i: usize, blk: &[u8], trailer: bool, keep: bool) -> Result<(), ()> {
+        // Trailers use a different semantic mode, so they never share the
+        // request memo. A discarded block still has to move the table
+        // unless this exact block is already known to leave it alone.
+        if !trailer && self.req_memo.matches(self.dec.generation(), blk) {
+            if !keep {
+                return Ok(());
+            }
+            return self.apply_saved_request(i);
+        }
         let mode = if trailer {
             Mode::mTrailer
         } else {
             Mode::mRequest
         };
+        let epoch = self.dec.generation();
         match headers::decode_limited(&mut self.dec, blk, mode, keep, MAX_HEADER_LIST_SIZE) {
             Err(code) => {
                 self.goaway_code(code);
@@ -720,6 +764,10 @@ impl<H: Handler> Connection<H> {
             Ok(d) => {
                 if !keep {
                     return Ok(());
+                }
+                let stable = !trailer && self.dec.generation() == epoch;
+                if stable {
+                    self.req_memo.store(epoch, blk, &d);
                 }
                 if h2sem::hsFault(d.hs) != 0 {
                     self.stream_rst(i, h2sem::hsCode(d.hs));
@@ -751,6 +799,39 @@ impl<H: Handler> Connection<H> {
                 Ok(())
             }
         }
+    }
+
+    fn apply_saved_request(&mut self, i: usize) -> Result<(), ()> {
+        let rst = self.req_memo.rst();
+        if rst != 0 {
+            self.stream_rst(i, rst);
+            return Ok(());
+        }
+        if self.req_memo.over() {
+            self.streams[i].headers_done = true;
+            self.streams[i].discard = true;
+            self.queue_response(i, 431, true, Vec::new(), 0, Vec::new());
+            return if self.goaway { Err(()) } else { Ok(()) };
+        }
+        let has_len = self.req_memo.has_len();
+        let length = self.req_memo.length();
+        self.copy_memo_fields(i);
+        self.streams[i].has_len = has_len;
+        self.streams[i].length = length;
+        self.streams[i].headers_done = true;
+        Ok(())
+    }
+
+    fn copy_memo_fields(&mut self, i: usize) {
+        if self.streams[i].fields.is_empty()
+            && let Some(shell) = self.field_shells.pop()
+        {
+            self.streams[i].fields = shell;
+        }
+        let Connection {
+            req_memo, streams, ..
+        } = self;
+        memo::copy_field_list(&mut streams[i].fields, req_memo.fields());
     }
 
     fn on_data(&mut self, sid: u64, flags: u64, p: &[u8]) -> Result<(), ()> {
@@ -956,9 +1037,10 @@ impl<H: Handler> Connection<H> {
         recycle_request(req);
         // The request is built and answered. Its fields and any header
         // block bytes are not needed again, and the slot can sit in the
-        // table until it is reused.
-        self.streams[i].fields = Vec::new();
-        self.streams[i].hdr = Vec::new();
+        // table until it is reused. The buffers go to this connection's
+        // pools, not back onto the slot.
+        self.recycle_fields(i);
+        self.recycle_hdr(i);
     }
 
     fn queue_response(
@@ -975,38 +1057,16 @@ impl<H: Handler> Connection<H> {
             recycle_body(body);
             return;
         }
-        let mut fields: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-        fields.push((b":status".to_vec(), format!("{status}").into_bytes()));
-        for h in &headers {
-            if drop_hop_header(&h.name) {
-                continue;
-            }
-            let name = h.name.to_ascii_lowercase().into_bytes();
-            if name == b":status" {
-                continue;
-            }
-            fields.push((name, h.value.as_bytes().to_vec()));
+        let mut block = std::mem::take(&mut self.streams[i].resp_block);
+        if block.capacity() == 0
+            && let Some(buf) = self.block_pool.pop()
+        {
+            block = buf;
         }
-        if status != 204 && status != 304 && !fields.iter().any(|(n, _)| n == b"content-length") {
-            fields.push((
-                b"content-length".to_vec(),
-                content_len.to_string().into_bytes(),
-            ));
-        }
-        if !fields.iter().any(|(n, _)| n == b"date") {
-            fields.push((b"date".to_vec(), imf_fixdate().into_bytes()));
-        }
-        let mut hs = h2sem::hsInit();
-        for (n, v) in &fields {
-            hs = h2sem::fieldStep(Mode::mResponse, hs, muro__slice_of(n), muro__slice_of(v));
-        }
-        hs = h2sem::blockEnd(Mode::mResponse, hs);
-        let block = if h2sem::hsFault(hs) != 0 {
-            headers::encode(&[(b":status".to_vec(), b"500".to_vec())])
-        } else {
-            headers::encode(&fields)
-        };
-        let no_body = no_body || h2sem::hsFault(hs) != 0;
+        let fault = self
+            .resp_memos
+            .write(&mut block, status, &headers, content_len);
+        let no_body = no_body || fault;
         self.streams[i].resp_block = block;
         self.streams[i].resp_block_off = 0;
         self.streams[i].resp_hdr_sent = false;
@@ -1167,23 +1227,85 @@ impl<H: Handler> Connection<H> {
         if self.expect != 0 && !self.goaway {
             return;
         }
-        for s in &mut self.streams {
-            if !s.used {
+        let n = self.streams.len();
+        for i in 0..n {
+            if !self.streams[i].used {
                 continue;
             }
-            let finished =
-                s.st == StreamState::ssClosed && !s.resp_ready && !s.block_drop && s.hdr.is_empty();
+            let finished = self.streams[i].st == StreamState::ssClosed
+                && !self.streams[i].resp_ready
+                && !self.streams[i].block_drop
+                && self.streams[i].hdr.is_empty();
             if !(finished || self.goaway) {
                 continue;
             }
-            s.clear_buffers();
+            self.recycle_fields(i);
+            self.recycle_hdr(i);
+            self.recycle_block(i);
+            self.streams[i].clear_buffers();
             if self.goaway {
-                s.resp_ready = false;
+                self.streams[i].resp_ready = false;
             }
             if finished {
-                s.used = false;
+                self.streams[i].used = false;
+                self.live_id[i] = 0;
             }
         }
+    }
+
+    fn recycle_fields(&mut self, i: usize) {
+        let fields = std::mem::take(&mut self.streams[i].fields);
+        self.keep_fields(fields);
+    }
+
+    fn keep_fields(&mut self, mut fields: Vec<(Vec<u8>, Vec<u8>)>) {
+        if fields.capacity() == 0 {
+            return;
+        }
+        if fields.len() > 128 {
+            fields.truncate(128);
+        }
+        for (name, value) in &mut fields {
+            name.clear();
+            value.clear();
+            if name.capacity() > 256 {
+                name.shrink_to(64);
+            }
+            if value.capacity() > 1024 {
+                value.shrink_to(64);
+            }
+        }
+        if fields.capacity() > 128 {
+            fields.shrink_to(128);
+        }
+        if self.field_shells.len() < FIELD_SHELLS {
+            self.field_shells.push(fields);
+        }
+    }
+
+    fn recycle_hdr(&mut self, i: usize) {
+        let mut hdr = std::mem::take(&mut self.streams[i].hdr);
+        hdr.clear();
+        self.keep_hdr(hdr);
+    }
+
+    fn keep_hdr(&mut self, buf: Vec<u8>) {
+        if buf.capacity() == 0 || buf.capacity() > 8192 || self.hdr_pool.len() >= HDR_POOL_MAX {
+            return;
+        }
+        self.hdr_pool.push(buf);
+    }
+
+    fn recycle_block(&mut self, i: usize) {
+        let mut block = std::mem::take(&mut self.streams[i].resp_block);
+        if block.capacity() == 0
+            || block.capacity() > 4096
+            || self.block_pool.len() >= BLOCK_POOL_MAX
+        {
+            return;
+        }
+        block.clear();
+        self.block_pool.push(block);
     }
 
     fn recycle_stream_body(&mut self, i: usize) {
@@ -1258,7 +1380,16 @@ impl<H: Handler> Connection<H> {
     }
 
     fn find_stream(&self, id: u64) -> Option<usize> {
-        self.streams.iter().position(|s| s.used && s.id == id)
+        // Id 0 is the connection, and it is also the free-slot mark.
+        if id == 0 {
+            return None;
+        }
+        let found = self.live_id.iter().position(|&slot| slot == id);
+        debug_assert_eq!(
+            found,
+            self.streams.iter().position(|s| s.used && s.id == id)
+        );
+        found
     }
 
     fn count_active(&self) -> usize {
@@ -1269,13 +1400,16 @@ impl<H: Handler> Connection<H> {
     }
 
     fn alloc_stream(&mut self, id: u64) -> Option<usize> {
-        if let Some(i) = self.streams.iter().position(|s| !s.used) {
+        debug_assert_ne!(id, 0);
+        let win = self.peer_init_window as i64;
+        if let Some(i) = self.live_id.iter().position(|&slot| slot == 0) {
             self.recycle_stream_body(i);
-            self.streams[i] = Stream::new(id, self.peer_init_window as i64);
+            self.streams[i] = Stream::new(id, win);
+            self.live_id[i] = id;
             return Some(i);
         }
-        self.streams
-            .push(Stream::new(id, self.peer_init_window as i64));
+        self.streams.push(Stream::new(id, win));
+        self.live_id.push(id);
         Some(self.streams.len() - 1)
     }
 
@@ -1619,5 +1753,188 @@ mod tests {
             }
         }
         assert_eq!(found, Some(MAX_HEADER_LIST_SIZE as u32));
+    }
+
+    fn frames(buf: &[u8]) -> Vec<(u8, u8, u32, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut i = 0;
+        while i + 9 <= buf.len() {
+            let len =
+                ((buf[i] as usize) << 16) | ((buf[i + 1] as usize) << 8) | buf[i + 2] as usize;
+            if i + 9 + len > buf.len() {
+                break;
+            }
+            let ty = buf[i + 3];
+            let flags = buf[i + 4];
+            let sid = u32::from_be_bytes(buf[i + 5..i + 9].try_into().unwrap()) & 0x7fff_ffff;
+            out.push((ty, flags, sid, buf[i + 9..i + 9 + len].to_vec()));
+            i += 9 + len;
+        }
+        out
+    }
+
+    fn header_blocks(buf: &[u8]) -> Vec<(u32, Vec<u8>)> {
+        frames(buf)
+            .into_iter()
+            .filter(|(ty, _, _, _)| *ty == 1)
+            .map(|(_, _, sid, payload)| (sid, payload))
+            .collect()
+    }
+
+    fn decode_resp(block: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let mut table = Table::new(4096);
+        let (fields, hs) =
+            headers::decode(&mut table, block, Mode::mResponse, true).expect("response block");
+        assert_eq!(h2sem::hsFault(hs), 0);
+        fields
+    }
+
+    fn field<'a>(fields: &'a [(Vec<u8>, Vec<u8>)], name: &[u8]) -> &'a [u8] {
+        fields
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, v)| v.as_slice())
+            .unwrap_or(b"")
+    }
+
+    /// Two identical static requests share one encoded response, and a
+    /// later dynamic-table insert changes what the same index means.
+    #[test]
+    fn repeated_blocks_follow_the_decoder_table() {
+        use std::sync::{Arc, Mutex};
+        let seen = Arc::new(Mutex::new(Vec::<Vec<(String, String)>>::new()));
+        let record = seen.clone();
+        let handler = move |req: Request| {
+            record.lock().unwrap().push(
+                req.headers
+                    .iter()
+                    .map(|h| (h.name.clone(), h.value.clone()))
+                    .collect(),
+            );
+            Response::bytes(200, "text/plain; charset=utf-8", b"hello\n")
+        };
+        let mut c = Connection::new(handler, 0, 0, "http").expect("connection");
+        let mut input = startup();
+        let static_get = get_block();
+        input.extend(frame(1, 0x05, 1, &static_get));
+        input.extend(frame(1, 0x05, 3, &static_get));
+        c.input(&input).expect("static pair");
+        let blocks = header_blocks(&c.take_out());
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(
+            blocks[0].1, blocks[1].1,
+            "identical requests diverged on the wire"
+        );
+        let fields = decode_resp(&blocks[0].1);
+        assert_eq!(field(&fields, b":status"), b"200");
+        assert_eq!(field(&fields, b"content-length"), b"6");
+        assert_eq!(
+            field(&fields, b"content-type"),
+            b"text/plain; charset=utf-8"
+        );
+        assert_eq!(field(&fields, b"date").len(), 29);
+
+        let mut insert = vec![0x82, 0x86, 0x84, 0x40, 0x03];
+        insert.extend_from_slice(b"x-a");
+        insert.extend_from_slice(&[0x01, b'1']);
+        let indexed = vec![0x82, 0x86, 0x84, 0xbe];
+        let mut next = frame(1, 0x05, 5, &insert);
+        next.extend(frame(1, 0x05, 7, &indexed));
+        next.extend(frame(1, 0x05, 9, &indexed));
+        c.input(&next).expect("insert then index");
+        {
+            let got = seen.lock().unwrap();
+            let header = |i: usize, name: &str| {
+                got[i]
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, v)| v.clone())
+            };
+            assert_eq!(header(2, "x-a").as_deref(), Some("1"));
+            assert_eq!(header(3, "x-a").as_deref(), Some("1"));
+            assert_eq!(header(4, "x-a").as_deref(), Some("1"));
+        }
+
+        let mut shift = vec![0x82, 0x86, 0x84, 0x40, 0x03];
+        shift.extend_from_slice(b"x-b");
+        shift.extend_from_slice(&[0x01, b'2']);
+        let mut again = frame(1, 0x05, 11, &shift);
+        again.extend(frame(1, 0x05, 13, &indexed));
+        c.input(&again).expect("shifted index");
+        let got = seen.lock().unwrap();
+        assert_eq!(
+            got[5]
+                .iter()
+                .find(|(n, _)| n == "x-b")
+                .map(|(_, v)| v.as_str()),
+            Some("2")
+        );
+        assert_eq!(
+            got[6]
+                .iter()
+                .find(|(n, _)| n == "x-b")
+                .map(|(_, v)| v.as_str()),
+            Some("2"),
+            "a stale request memo reused the previous dynamic entry"
+        );
+        assert!(got[6].iter().all(|(n, _)| n != "x-a"));
+    }
+
+    /// Trailers are checked in trailer mode even when their octets match
+    /// the saved request block.
+    #[test]
+    fn a_trailer_does_not_reuse_the_request_memo() {
+        let mut c = connection();
+        let mut input = startup();
+        let block = get_block();
+        input.extend(frame(1, 0x04, 1, &block));
+        input.extend(frame(1, 0x05, 1, &block));
+        c.input(&input).expect("trailers");
+        let rst = frames(&c.take_out())
+            .into_iter()
+            .any(|(ty, _, sid, _)| ty == 3 && sid == 1);
+        assert!(rst, "pseudo-header trailers were not reset");
+    }
+
+    /// A header block over the list budget is 431 the first time and the
+    /// next time, and the connection still accepts a later request.
+    #[test]
+    fn an_oversized_block_stays_431_when_repeated() {
+        let mut block = vec![0x82, 0x86, 0x84, 0x01, 0x09];
+        block.extend_from_slice(b"localhost");
+        // Short literals: the uncompressed list (name + value + 32) crosses
+        // the budget while the block still fits in one frame, and nothing
+        // is indexed so the decoder table does not move.
+        for i in 0..920u32 {
+            block.push(0x00);
+            let name = [
+                b'a' + (i / (26 * 26)) as u8,
+                b'a' + ((i / 26) % 26) as u8,
+                b'a' + (i % 26) as u8,
+            ];
+            push_raw(&mut block, &name);
+            push_raw(&mut block, b"z");
+        }
+        let mut c = connection();
+        let mut input = startup();
+        input.extend(frame(1, 0x05, 1, &block));
+        input.extend(frame(1, 0x05, 3, &block));
+        input.extend(frame(1, 0x05, 5, &get_block()));
+        c.input(&input).expect("oversized then ok");
+        let blocks = header_blocks(&c.take_out());
+        assert_eq!(blocks.len(), 3);
+        assert_eq!(field(&decode_resp(&blocks[0].1), b":status"), b"431");
+        assert_eq!(field(&decode_resp(&blocks[1].1), b":status"), b"431");
+        assert_eq!(blocks[0].1, blocks[1].1);
+        assert_eq!(field(&decode_resp(&blocks[2].1), b":status"), b"200");
+    }
+
+    fn push_raw(out: &mut Vec<u8>, bytes: &[u8]) {
+        let n = bytes.len() as u64;
+        let len = crate::protocol::hpack::intLen(n, 7);
+        for i in 0..len {
+            out.push(crate::protocol::hpack::intOctet(n, 7, 0, i) as u8);
+        }
+        out.extend_from_slice(bytes);
     }
 }

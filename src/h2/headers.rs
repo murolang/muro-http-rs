@@ -46,6 +46,9 @@ pub struct Table {
     cap: u64,
     limit: u64,
     slots: u64,
+    /// Bumps when an entry is inserted or evicted, or `cap` changes.
+    /// Equal values mean the same entries, order, and cap.
+    epoch: u64,
 }
 
 impl Table {
@@ -59,7 +62,18 @@ impl Table {
             cap: limit,
             limit,
             slots,
+            epoch: 0,
         }
+    }
+
+    /// Identity of the dynamic table. A header block decoded at this
+    /// value, that leaves it unchanged, decodes the same way again.
+    pub(crate) fn generation(&self) -> u64 {
+        self.epoch
+    }
+
+    fn bump(&mut self) {
+        self.epoch = self.epoch.wrapping_add(1);
     }
 
     fn evict(&mut self) {
@@ -70,6 +84,7 @@ impl Table {
         if let Some(entry) = self.ents.get_mut(o as usize).and_then(Option::take) {
             self.used = hpack::evictOne(self.used, entry.size);
             self.count -= 1;
+            self.bump();
         }
     }
 
@@ -80,7 +95,10 @@ impl Table {
     }
 
     pub fn set_cap(&mut self, cap: u64) {
-        self.cap = cap;
+        if self.cap != cap {
+            self.cap = cap;
+            self.bump();
+        }
         self.evict_while(|t| hpack::overCap(t.used, t.cap));
     }
 
@@ -107,6 +125,7 @@ impl Table {
             self.top = top;
             self.count += 1;
             self.used += e;
+            self.bump();
         }
     }
 
@@ -321,6 +340,10 @@ pub fn encode(fields: &[(Vec<u8>, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
+pub(crate) fn write_field(out: &mut Vec<u8>, name: &[u8], value: &[u8]) {
+    encode_field(out, name, value);
+}
+
 fn encode_field(out: &mut Vec<u8>, name: &[u8], value: &[u8]) {
     let idx = hpack::staticFull(muro__slice_of(name), muro__slice_of(value));
     if idx != 0 {
@@ -354,4 +377,58 @@ fn put_int(out: &mut Vec<u8>, v: u64, n: u64, tag: u64) {
 
 fn slice(b: &[u8]) -> muro__slice {
     muro__slice_of(b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generation_moves_only_when_the_table_does() {
+        let mut table = Table::new(4096);
+        let epoch = table.generation();
+        let static_block = [0x82u8];
+        decode_limited(
+            &mut table,
+            &static_block,
+            Mode::mRequest,
+            true,
+            MAX_HEADER_LIST_SIZE,
+        )
+        .expect("static index");
+        assert_eq!(table.generation(), epoch);
+
+        let insert = [0x40, 0x01, b'a', 0x01, b'b'];
+        decode_limited(
+            &mut table,
+            &insert,
+            Mode::mRequest,
+            true,
+            MAX_HEADER_LIST_SIZE,
+        )
+        .expect("insert");
+        assert_ne!(table.generation(), epoch);
+
+        let after_insert = table.generation();
+        decode_limited(
+            &mut table,
+            &static_block,
+            Mode::mRequest,
+            true,
+            MAX_HEADER_LIST_SIZE,
+        )
+        .expect("static again");
+        assert_eq!(table.generation(), after_insert);
+
+        let sized = [0x20u8];
+        decode_limited(
+            &mut table,
+            &sized,
+            Mode::mRequest,
+            true,
+            MAX_HEADER_LIST_SIZE,
+        )
+        .expect("size update");
+        assert_ne!(table.generation(), after_insert);
+    }
 }
